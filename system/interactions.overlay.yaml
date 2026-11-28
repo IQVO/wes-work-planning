@@ -1,0 +1,498 @@
+# Interactions of wes-work-planning (STANDARD.md Part B): every call this context
+# MAKES (technology + operation + business) and every event it consumes.
+#
+# Outbound a2a / mcp calls: NONE (cmd/a2a and cmd/mcp only serve; flow_status composes
+# SampleBacklog + RebalanceDecision in-process). Sibling facts arrive only as events.
+# The one outbound REST call (the MCP report tool -> this context's own wes-reports
+# service, GET /reports/throughput[/freshness]) is NOT declared: it has no use case in
+# internal/application/usecases and its contract is apis/openapi-reports.yaml, which an
+# interaction cannot target (see the gaps in the hand-off note).
+# Every published event goes through the transactional outbox (ADR-0014) to the
+# integration topic and to its analytics copy; RateDeviationDetected is declared
+# but raised by no code path (declaredNotRaised).
+apiVersion: warehouse/interactions/v1
+application: ../application.yaml
+
+declaredNotRaised:
+  - channel: warehouse.work-planning.events
+    type: com.warehouse.wes.work-planning.workpool.RateDeviationDetected
+    reason: >-
+      Declared in apis/asyncapi.yaml and the event catalogue, but no use case raises it at v2.0.4:
+      shared.NewRateDeviationDetected has no non-test caller in internal/ (only the analytics
+      consumer handles it), .claude/rules/integration-events.md and domain-model.md state it is "declared but not yet
+      raised by any use case", and the fitness test TestRateDeviationDetectedStaysReserved fails if non-test code raises it.
+  - channel: warehouse.wes.analytics
+    type: com.warehouse.wes.work-planning.workpool.RateDeviationDetected
+    reason: >-
+      Declared in apis/asyncapi.yaml and the event catalogue, but no use case raises it at v2.0.4:
+      shared.NewRateDeviationDetected has no non-test caller in internal/ (only the analytics
+      consumer handles it), .claude/rules/integration-events.md and domain-model.md state it is "declared but not yet
+      raised by any use case", and the fitness test TestRateDeviationDetectedStaysReserved fails if non-test code raises it.
+
+interactions:
+
+  # --- EnqueueWorkUnit
+  - id: enqueue-work-unit-publish-work-unit-created
+    technology: event.publish
+    operation:
+      asset: wes-work-planning/asyncapi
+      id: consumeWorkPlanningEvents
+      effect: write
+      event: { channel: warehouse.work-planning.events, type: com.warehouse.wes.work-planning.workunit.WorkUnitCreated }
+    business:
+      capability: work-release.work-intake
+      process: work-intake
+      useCase: EnqueueWorkUnit
+      triggers:
+        - { kind: api, via: rest, ref: enqueueWorkUnit, actor: "human:supervisor" }
+        - { kind: event, ref: com.warehouse.wes.order-management.order.OrderAllocated, actor: system }
+        - { kind: event, ref: com.warehouse.wes.order-management.order.OrderPartiallyAllocated, actor: system }
+        - { kind: event, ref: com.warehouse.wes.network-inventory-planning.workdemand.WorkDemandReleased, actor: system }
+      purpose: "Announce that a unit of work (with its CPT, reference and optional line number) joined its process path's work pool."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: enqueue-work-unit-publish-work-unit-created-analytics
+    technology: event.publish
+    operation:
+      asset: wes-work-planning/asyncapi
+      id: consumeWorkPlanningAnalytics
+      effect: write
+      event: { channel: warehouse.wes.analytics, type: com.warehouse.wes.work-planning.workunit.WorkUnitCreated }
+    business:
+      capability: work-release.work-intake
+      process: work-intake
+      useCase: EnqueueWorkUnit
+      triggers:
+        - { kind: api, via: rest, ref: enqueueWorkUnit, actor: "human:supervisor" }
+        - { kind: event, ref: com.warehouse.wes.order-management.order.OrderAllocated, actor: system }
+        - { kind: event, ref: com.warehouse.wes.order-management.order.OrderPartiallyAllocated, actor: system }
+        - { kind: event, ref: com.warehouse.wes.network-inventory-planning.workdemand.WorkDemandReleased, actor: system }
+      purpose: "Analytics copy of WorkUnitCreated for the throughput data product (cmd/wes-projector)."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- ApplySlotPlanApproved
+  - id: apply-slot-plan-approved-publish-work-unit-created
+    technology: event.publish
+    operation:
+      asset: wes-work-planning/asyncapi
+      id: consumeWorkPlanningEvents
+      effect: write
+      event: { channel: warehouse.work-planning.events, type: com.warehouse.wes.work-planning.workunit.WorkUnitCreated }
+    business:
+      capability: work-release.relocation-work
+      process: slot-plan-relocation
+      useCase: ApplySlotPlanApproved
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.slotting-optimization.slotplan.SlotPlanApproved, actor: system }
+      purpose: "Announce each RELOCATE work unit planned from an approved slot plan move (ADR-0040)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: apply-slot-plan-approved-publish-work-unit-created-analytics
+    technology: event.publish
+    operation:
+      asset: wes-work-planning/asyncapi
+      id: consumeWorkPlanningAnalytics
+      effect: write
+      event: { channel: warehouse.wes.analytics, type: com.warehouse.wes.work-planning.workunit.WorkUnitCreated }
+    business:
+      capability: work-release.relocation-work
+      process: slot-plan-relocation
+      useCase: ApplySlotPlanApproved
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.slotting-optimization.slotplan.SlotPlanApproved, actor: system }
+      purpose: "Analytics copy of WorkUnitCreated for the throughput data product (cmd/wes-projector)."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- ApplyReplenishmentRequested
+  - id: apply-replenishment-requested-publish-work-unit-created
+    technology: event.publish
+    operation:
+      asset: wes-work-planning/asyncapi
+      id: consumeWorkPlanningEvents
+      effect: write
+      event: { channel: warehouse.work-planning.events, type: com.warehouse.wes.work-planning.workunit.WorkUnitCreated }
+    business:
+      capability: work-release.replenishment-work
+      process: pick-face-replenishment-work
+      useCase: ApplyReplenishmentRequested
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentRequested, actor: system }
+      purpose: "Announce the REPLENISH work unit planned from a pick-face replenishment request (ADR-0042)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: apply-replenishment-requested-publish-work-unit-created-analytics
+    technology: event.publish
+    operation:
+      asset: wes-work-planning/asyncapi
+      id: consumeWorkPlanningAnalytics
+      effect: write
+      event: { channel: warehouse.wes.analytics, type: com.warehouse.wes.work-planning.workunit.WorkUnitCreated }
+    business:
+      capability: work-release.replenishment-work
+      process: pick-face-replenishment-work
+      useCase: ApplyReplenishmentRequested
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentRequested, actor: system }
+      purpose: "Analytics copy of WorkUnitCreated for the throughput data product (cmd/wes-projector)."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- ReleaseNextWork
+  - id: release-next-work-publish-work-released
+    technology: event.publish
+    operation:
+      asset: wes-work-planning/asyncapi
+      id: consumeWorkPlanningEvents
+      effect: write
+      event: { channel: warehouse.work-planning.events, type: com.warehouse.wes.work-planning.workunit.WorkReleased }
+    business:
+      capability: work-release.waveless-release
+      process: waveless-release
+      useCase: ReleaseNextWork
+      triggers:
+        - { kind: api, via: rest, ref: releaseNextWork, actor: "human:supervisor" }
+        - { kind: api, via: mcp, ref: release_next_work, actor: "agent:mcp-client" }
+        - { kind: api, via: a2a, ref: release_next_work, actor: "agent:a2a-client" }
+      purpose: "Tell the floor that the next priority-ordered (earliest CPT first) work unit was released into its pool; fulfillment-execution turns it into a Task."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: release-next-work-publish-work-released-analytics
+    technology: event.publish
+    operation:
+      asset: wes-work-planning/asyncapi
+      id: consumeWorkPlanningAnalytics
+      effect: write
+      event: { channel: warehouse.wes.analytics, type: com.warehouse.wes.work-planning.workunit.WorkReleased }
+    business:
+      capability: work-release.waveless-release
+      process: waveless-release
+      useCase: ReleaseNextWork
+      triggers:
+        - { kind: api, via: rest, ref: releaseNextWork, actor: "human:supervisor" }
+        - { kind: api, via: mcp, ref: release_next_work, actor: "agent:mcp-client" }
+        - { kind: api, via: a2a, ref: release_next_work, actor: "agent:a2a-client" }
+      purpose: "Analytics copy of WorkReleased for the throughput data product (cmd/wes-projector)."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- RecordCompletion
+  - id: record-completion-publish-work-unit-completed
+    technology: event.publish
+    operation:
+      asset: wes-work-planning/asyncapi
+      id: consumeWorkPlanningEvents
+      effect: write
+      event: { channel: warehouse.work-planning.events, type: com.warehouse.wes.work-planning.workunit.WorkUnitCompleted }
+    business:
+      capability: work-release.completion-tracking
+      process: work-completion
+      useCase: RecordCompletion
+      triggers:
+        - { kind: api, via: rest, ref: recordCompletion, actor: "human:operator" }
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
+      purpose: "Announce that a work unit was completed, which frees WIP in its pool and feeds the throughput telemetry."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: record-completion-publish-work-unit-completed-analytics
+    technology: event.publish
+    operation:
+      asset: wes-work-planning/asyncapi
+      id: consumeWorkPlanningAnalytics
+      effect: write
+      event: { channel: warehouse.wes.analytics, type: com.warehouse.wes.work-planning.workunit.WorkUnitCompleted }
+    business:
+      capability: work-release.completion-tracking
+      process: work-completion
+      useCase: RecordCompletion
+      triggers:
+        - { kind: api, via: rest, ref: recordCompletion, actor: "human:operator" }
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
+      purpose: "Analytics copy of WorkUnitCompleted for the throughput data product (cmd/wes-projector)."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- SampleBacklog
+  - id: sample-backlog-publish-backlog-threshold-breached
+    technology: event.publish
+    operation:
+      asset: wes-work-planning/asyncapi
+      id: consumeWorkPlanningEvents
+      effect: write
+      event: { channel: warehouse.work-planning.events, type: com.warehouse.wes.work-planning.workpool.BacklogThresholdBreached }
+    business:
+      capability: flow-balancing.backlog-telemetry
+      process: backlog-telemetry
+      useCase: SampleBacklog
+      triggers:
+        - { kind: api, via: rest, ref: sampleBacklog, actor: "human:supervisor" }
+        - { kind: api, via: mcp, ref: get_backlog_telemetry, actor: "agent:mcp-client" }
+        - { kind: api, via: a2a, ref: flow_status, actor: "agent:a2a-client" }
+      purpose: "Raise the alarm that a path's backlog crossed its alarm threshold when its telemetry is sampled."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: sample-backlog-publish-backlog-threshold-breached-analytics
+    technology: event.publish
+    operation:
+      asset: wes-work-planning/asyncapi
+      id: consumeWorkPlanningAnalytics
+      effect: write
+      event: { channel: warehouse.wes.analytics, type: com.warehouse.wes.work-planning.workpool.BacklogThresholdBreached }
+    business:
+      capability: flow-balancing.backlog-telemetry
+      process: backlog-telemetry
+      useCase: SampleBacklog
+      triggers:
+        - { kind: api, via: rest, ref: sampleBacklog, actor: "human:supervisor" }
+        - { kind: api, via: mcp, ref: get_backlog_telemetry, actor: "agent:mcp-client" }
+        - { kind: api, via: a2a, ref: flow_status, actor: "agent:a2a-client" }
+      purpose: "Analytics copy of BacklogThresholdBreached for the throughput data product (cmd/wes-projector)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: sample-backlog-publish-path-capacity-changed
+    technology: event.publish
+    operation:
+      asset: wes-work-planning/asyncapi
+      id: consumeWorkPlanningEvents
+      effect: write
+      event: { channel: warehouse.work-planning.events, type: com.warehouse.wes.work-planning.workpool.PathCapacityChanged }
+    business:
+      capability: flow-balancing.backlog-telemetry
+      process: backlog-telemetry
+      useCase: SampleBacklog
+      triggers:
+        - { kind: api, via: rest, ref: sampleBacklog, actor: "human:supervisor" }
+        - { kind: api, via: mcp, ref: get_backlog_telemetry, actor: "agent:mcp-client" }
+        - { kind: api, via: a2a, ref: flow_status, actor: "agent:a2a-client" }
+      purpose: "Report the path's remaining admission capacity for a CPT cutoff (only when the caller supplies cutoffAt), consumed by order-management and network-fulfillment (ADR-0018)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: sample-backlog-publish-path-capacity-changed-analytics
+    technology: event.publish
+    operation:
+      asset: wes-work-planning/asyncapi
+      id: consumeWorkPlanningAnalytics
+      effect: write
+      event: { channel: warehouse.wes.analytics, type: com.warehouse.wes.work-planning.workpool.PathCapacityChanged }
+    business:
+      capability: flow-balancing.backlog-telemetry
+      process: backlog-telemetry
+      useCase: SampleBacklog
+      triggers:
+        - { kind: api, via: rest, ref: sampleBacklog, actor: "human:supervisor" }
+        - { kind: api, via: mcp, ref: get_backlog_telemetry, actor: "agent:mcp-client" }
+        - { kind: api, via: a2a, ref: flow_status, actor: "agent:a2a-client" }
+      purpose: "Analytics copy of PathCapacityChanged for the throughput data product (cmd/wes-projector)."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- RebalanceDecision
+  - id: rebalance-decision-publish-path-throttled
+    technology: event.publish
+    operation:
+      asset: wes-work-planning/asyncapi
+      id: consumeWorkPlanningEvents
+      effect: write
+      event: { channel: warehouse.work-planning.events, type: com.warehouse.wes.work-planning.workpool.PathThrottled }
+    business:
+      capability: flow-balancing.rebalance-decision
+      process: flow-balancing
+      useCase: RebalanceDecision
+      triggers:
+        - { kind: api, via: rest, ref: rebalanceDecision, actor: "human:supervisor" }
+        - { kind: api, via: mcp, ref: get_rebalance_recommendation, actor: "agent:mcp-client" }
+        - { kind: api, via: a2a, ref: flow_status, actor: "agent:a2a-client" }
+      purpose: "Record the flow-balancing decision to throttle upstream release into a path."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: rebalance-decision-publish-path-throttled-analytics
+    technology: event.publish
+    operation:
+      asset: wes-work-planning/asyncapi
+      id: consumeWorkPlanningAnalytics
+      effect: write
+      event: { channel: warehouse.wes.analytics, type: com.warehouse.wes.work-planning.workpool.PathThrottled }
+    business:
+      capability: flow-balancing.rebalance-decision
+      process: flow-balancing
+      useCase: RebalanceDecision
+      triggers:
+        - { kind: api, via: rest, ref: rebalanceDecision, actor: "human:supervisor" }
+        - { kind: api, via: mcp, ref: get_rebalance_recommendation, actor: "agent:mcp-client" }
+        - { kind: api, via: a2a, ref: flow_status, actor: "agent:a2a-client" }
+      purpose: "Analytics copy of PathThrottled for the throughput data product (cmd/wes-projector)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: rebalance-decision-publish-labor-reassignment-flagged
+    technology: event.publish
+    operation:
+      asset: wes-work-planning/asyncapi
+      id: consumeWorkPlanningEvents
+      effect: write
+      event: { channel: warehouse.work-planning.events, type: com.warehouse.wes.work-planning.workpool.LaborReassignmentFlagged }
+    business:
+      capability: flow-balancing.rebalance-decision
+      process: flow-balancing
+      useCase: RebalanceDecision
+      triggers:
+        - { kind: api, via: rest, ref: rebalanceDecision, actor: "human:supervisor" }
+        - { kind: api, via: mcp, ref: get_rebalance_recommendation, actor: "agent:mcp-client" }
+        - { kind: api, via: a2a, ref: flow_status, actor: "agent:a2a-client" }
+      purpose: "Record the flow-balancing decision to flag labor for reassignment to a path."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: rebalance-decision-publish-labor-reassignment-flagged-analytics
+    technology: event.publish
+    operation:
+      asset: wes-work-planning/asyncapi
+      id: consumeWorkPlanningAnalytics
+      effect: write
+      event: { channel: warehouse.wes.analytics, type: com.warehouse.wes.work-planning.workpool.LaborReassignmentFlagged }
+    business:
+      capability: flow-balancing.rebalance-decision
+      process: flow-balancing
+      useCase: RebalanceDecision
+      triggers:
+        - { kind: api, via: rest, ref: rebalanceDecision, actor: "human:supervisor" }
+        - { kind: api, via: mcp, ref: get_rebalance_recommendation, actor: "agent:mcp-client" }
+        - { kind: api, via: a2a, ref: flow_status, actor: "agent:a2a-client" }
+      purpose: "Analytics copy of LaborReassignmentFlagged for the throughput data product (cmd/wes-projector)."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+subscriptions:
+  - id: consume-workforce-management-shift-plan-committed
+    operation:
+      asset: workforce-management/asyncapi
+      id: consumeWorkforceEvents
+      consumerOperation: consumeWorkforceShiftPlanCommitted
+      event:
+        channel: warehouse.workforce.events
+        types:
+          - com.warehouse.wes.workforce-management.shiftplan.ShiftPlanCommitted
+    business:
+      capability: flow-balancing.labor-plan-view
+      process: labor-plan-observation
+      useCases: [ObserveLaborPlan]
+      purpose: "Project workforce-management's committed shift plan into the read-only LaborPlanObserved view per path (ADR-0006, ADR-0049)."
+  - id: consume-fulfillment-execution-task-completed
+    operation:
+      asset: fulfillment-execution/asyncapi
+      id: consumeFulfillmentIntegrationEvents
+      consumerOperation: consumeTaskCompleted
+      event:
+        channel: warehouse.fulfillment.events
+        types:
+          - com.warehouse.wes.fulfillment-execution.task.TaskCompleted
+    business:
+      capability: work-release.completion-tracking
+      process: work-completion
+      useCases: [ApplyTaskCompleted]
+      purpose: "Close the execution feedback loop: a completed floor Task completes its work unit (ADR-0043)."
+  - id: consume-order-management-order-allocated
+    operation:
+      asset: order-management/asyncapi
+      id: consumeOrderManagementEvents
+      consumerOperation: consumeOrderAllocated
+      event:
+        channel: warehouse.order-management.events
+        types:
+          - com.warehouse.wes.order-management.order.OrderAllocated
+          - com.warehouse.wes.order-management.order.OrderPartiallyAllocated
+    business:
+      capability: work-release.work-intake
+      process: work-intake
+      useCases: [ApplyOrderAllocated]
+      purpose: "Enqueue one work unit per allocated order line, replacing the former synchronous call from order-management (ADR-0031)."
+  - id: consume-process-path-management-process-path-events
+    operation:
+      asset: process-path-management/asyncapi
+      id: publishProcessPathEvents
+      consumerOperation: consumeProcessPathEvents
+      event:
+        channel: warehouse.process-path-management.events
+        types:
+          - com.warehouse.wes.process-path-management.processpath.ProcessPathCreated
+          - com.warehouse.wes.process-path-management.processpath.ProcessPathUpdated
+          - com.warehouse.wes.process-path-management.processpath.ProcessPathDeactivated
+    business:
+      capability: work-release.process-path-catalogue
+      process: process-path-catalogue
+      projection: PathCatalogue
+      purpose: "Keep the in-memory process-path catalogue current when PATH_CATALOGUE_SOURCE=kafka (ADR-0012, ADR-0030)."
+  - id: consume-network-inventory-planning-work-demand-released
+    operation:
+      asset: network-inventory-planning/asyncapi
+      id: sendWorkDemandReleased
+      consumerOperation: consumeWorkDemandReleased
+      event:
+        channel: warehouse.network-inventory-planning.events
+        types:
+          - com.warehouse.wes.network-inventory-planning.workdemand.WorkDemandReleased
+    business:
+      capability: work-release.work-intake
+      process: transfer-work-demand
+      useCases: [ApplyWorkDemandReleased]
+      purpose: "Turn each released inter-site transfer demand leg into exactly one work unit (ADR-0033)."
+  - id: consume-slotting-optimization-slot-plan-approved
+    operation:
+      asset: slotting-optimization/asyncapi
+      id: receiveSlotPlanEvents
+      consumerOperation: consumeSlotPlanApproved
+      event:
+        channel: warehouse.slotting-optimization.events
+        types:
+          - com.warehouse.wms.slotting-optimization.slotplan.SlotPlanApproved
+    business:
+      capability: work-release.relocation-work
+      process: slot-plan-relocation
+      useCases: [ApplySlotPlanApproved]
+      purpose: "Plan an approved slot plan's moves as RELOCATE work (ADR-0040)."
+  - id: consume-pick-face-replenishment-replenishment-events
+    operation:
+      asset: pick-face-replenishment/asyncapi
+      id: receiveReplenishmentEvents
+      consumerOperation: consumeReplenishmentEvents
+      event:
+        channel: warehouse.pick-face-replenishment.events
+        types:
+          - com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentRequested
+          - com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentCancelled
+    business:
+      capability: work-release.replenishment-work
+      process: pick-face-replenishment-work
+      useCases: [ApplyReplenishmentRequested, ApplyReplenishmentCancelled]
+      purpose: "Plan a replenishment request as REPLENISH work and cancel it while still pending (ADR-0042)."
+  - id: consume-product-master-product-events
+    operation:
+      asset: product-master/asyncapi
+      id: receiveProductEvents
+      consumerOperation: consumeProductClassified
+      event:
+        channel: warehouse.product-master.events
+        types:
+          - com.warehouse.wms.product-master.product.ProductClassified
+          - com.warehouse.wms.product-master.product.ProductPackLevelDeclared
+          - com.warehouse.wms.product-master.product.ProductPackLevelRetired
+          - com.warehouse.wms.product-master.product.ProductPackLevelMeasured
+    business:
+      capability: work-release.product-classification
+      process: product-classification-propagation
+      useCases: [ObserveProductClassification, ObservePackLevel]
+      purpose: "Keep the local product classification copy and pack view used to stamp released work (ADR-0035, ADR-0045)."
+  - id: consume-inventory-storage-reservation-events
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      consumerOperation: consumeInventoryReservationEvents
+      event:
+        channel: warehouse.inventory.events
+        types:
+          - com.warehouse.wms.inventory-storage.reservation.StockReserved
+          - com.warehouse.wms.inventory-storage.reservation.ReservationRevoked
+    business:
+      capability: flow-balancing.usable-inventory-view
+      process: usable-inventory-observation
+      useCases: [ObserveInventoryChange]
+      purpose: "Project reservations into the read-only SKU-keyed UsableInventoryObserved view."

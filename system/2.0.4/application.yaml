@@ -1,0 +1,43 @@
+# wes-work-planning 2.0.4 (v2.0.4, 2a24a25) - System Assets & Interaction Standard v0.4
+apiVersion: warehouse/application/v1
+application:
+  id: wes-work-planning
+  name: Wes Work Planning
+  kind: bounded-context
+  version: 2.0.4
+  description: WES Work Planning & Release — core WES bounded context (charge, waveless release, flow
+    balancing, drum-buffer-rope flow balancing)
+  repository: https://github.com/IQVO/wes-work-planning
+  owners:
+  - claudioed
+  lifecycle: production
+subdomain:
+  id: wes
+  name: WES
+  summary: 'Warehouse Execution System: planning, releasing and executing work on the floor.'
+boundedContext:
+  id: wes-work-planning
+  name: Wes Work Planning
+  classification: Core
+  tier: WES, the conductor
+  purpose: 'The core WES context: charge forecasts, waveless release and flow balancing. Decides which
+    work is released to the floor and when.'
+  publishes:
+  - warehouse.wes.analytics
+  - warehouse.work-planning.events
+tags:
+- work-planning
+- charge
+- plan
+- workpool
+- work-unit
+- charge-forecast
+- shift-plan
+- release
+- pool-configuration
+- telemetry
+- rebalance
+- labor-plan-view
+- inventory-view
+assets: system-assets.yaml
+interactions: interactions.yaml

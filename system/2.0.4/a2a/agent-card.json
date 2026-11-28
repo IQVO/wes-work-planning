@@ -1,0 +1,63 @@
+{
+  "supportedInterfaces": [
+    {
+      "url": "http://wes-work-planning-a2a.warehouse-systems.svc.cluster.local:8093/",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    }
+  ],
+  "capabilities": {
+    "pushNotifications": false,
+    "streaming": false
+  },
+  "defaultInputModes": [
+    "application/json",
+    "text/plain"
+  ],
+  "defaultOutputModes": [
+    "application/json",
+    "text/plain"
+  ],
+  "description": "Work Planning & Release agent for the Warehouse Execution System core: reads a process path's live flow status (backlog telemetry plus Drum-Buffer-Rope rebalance recommendation) and admits the next priority-ordered work unit into a path's pool. Delegates goals, answers from its own state; publishes resulting facts as CloudEvents on Kafka.",
+  "name": "wes-work-planning",
+  "provider": {
+    "organization": "IQVO",
+    "url": "https://github.com/IQVO/wes-work-planning"
+  },
+  "skills": [
+    {
+      "description": "Composed read for one process path: backlog telemetry (pending depth, released WIP, feed mode, alarm state) plus the flow-balancing recommendation (NoActionNeeded, ThrottleUpstream, or ReassignLabor). Side effect: telemetry sampling publishes BacklogThresholdBreached when the pool is over its alarm threshold, and every ThrottleUpstream/ReassignLabor answer publishes PathThrottled/LaborReassignmentFlagged to the work-planning and analytics topics.",
+      "examples": [
+        "{\"skill\":\"flow_status\",\"arguments\":{\"pathId\":\"pick-zone-a\"}}"
+      ],
+      "id": "flow_status",
+      "inputModes": [
+        "application/json"
+      ],
+      "name": "Flow status for a process path",
+      "tags": [
+        "wes",
+        "flow-balancing",
+        "telemetry",
+        "read"
+      ]
+    },
+    {
+      "description": "Admits the next highest-priority (earliest CPT) pending work unit into a path's work pool, exactly as the REST and MCP surfaces do, and publishes WorkReleased through the transactional outbox. Safe by construction: at most one unit per call, rejected once the WIP limit is reached or the pool is empty.",
+      "examples": [
+        "{\"skill\":\"release_next_work\",\"arguments\":{\"pathId\":\"pick-zone-a\"}}"
+      ],
+      "id": "release_next_work",
+      "inputModes": [
+        "application/json"
+      ],
+      "name": "Release the next work unit",
+      "tags": [
+        "wes",
+        "release",
+        "write"
+      ]
+    }
+  ],
+  "version": "2a24a25-arm64"
+}

@@ -9,7 +9,7 @@ GOLANGCI_LINT_VERSION := v2.13.1
 GOLANGCI_LINT_INSTALL := go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 GREMLINS_VERSION      := v0.6.0
 GREMLINS_INSTALL      := go install github.com/go-gremlins/gremlins/cmd/gremlins@$(GREMLINS_VERSION)
-GOVULNCHECK_INSTALL   := go install golang.org/x/vuln/cmd/govulncheck@latest
+GOVULNCHECK_INSTALL   := go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
 
 # Coverage gate — same profile, -coverpkg set and threshold as the CI `test` job.
 COVERPKG          := ./internal/domain/...,./internal/application/...

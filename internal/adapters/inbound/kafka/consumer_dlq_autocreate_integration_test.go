@@ -66,7 +66,7 @@ func TestConsumer_PoisonMessage_AutoCreatesMissingDeadLetterTopic(t *testing.T) 
 	}
 
 	// Offset 0: a legacy flat-envelope message, as found on the live topic.
-	writer := &kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: topic}
+	writer := &kafkago.Writer{RequiredAcks: kafkago.RequireOne, Addr: kafkago.TCP(brokers...), Topic: topic}
 	defer func() { _ = writer.Close() }()
 	legacyKey := fmt.Sprintf("legacy-order-%d", time.Now().UnixNano())
 	legacyValue := []byte(fmt.Sprintf(`{"event_id":%q,"event_type":"OrderAllocated","occurred_at":"2026-09-30T12:00:00Z","source":"order-management","data":{"order_id":"legacy-order"}}`, legacyKey))

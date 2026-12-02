@@ -71,7 +71,7 @@ func TestConsumer_ProjectsRealBrokerMessages(t *testing.T) {
 	publishCtx, publishCancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer publishCancel()
 
-	workforceWriter := &kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: cloudevents.TopicWorkforceEvents, AllowAutoTopicCreation: false}
+	workforceWriter := &kafkago.Writer{RequiredAcks: kafkago.RequireOne, Addr: kafkago.TCP(brokers...), Topic: cloudevents.TopicWorkforceEvents, AllowAutoTopicCreation: false}
 	defer workforceWriter.Close()
 	if err := workforceWriter.WriteMessages(publishCtx, kafkago.Message{
 		Key:     []byte("evt-shift-" + pathIdValue),
@@ -84,7 +84,7 @@ func TestConsumer_ProjectsRealBrokerMessages(t *testing.T) {
 		t.Fatalf("publish ShiftPlanCommitted: %v", err)
 	}
 
-	inventoryWriter := &kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: cloudevents.TopicInventoryEvents, AllowAutoTopicCreation: false}
+	inventoryWriter := &kafkago.Writer{RequiredAcks: kafkago.RequireOne, Addr: kafkago.TCP(brokers...), Topic: cloudevents.TopicInventoryEvents, AllowAutoTopicCreation: false}
 	defer inventoryWriter.Close()
 	if err := inventoryWriter.WriteMessages(publishCtx, kafkago.Message{
 		Key:     []byte("evt-reserve-" + sku),
@@ -96,7 +96,7 @@ func TestConsumer_ProjectsRealBrokerMessages(t *testing.T) {
 		t.Fatalf("publish StockReserved: %v", err)
 	}
 
-	fulfillmentWriter := &kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: cloudevents.TopicFulfillmentEvents, AllowAutoTopicCreation: false}
+	fulfillmentWriter := &kafkago.Writer{RequiredAcks: kafkago.RequireOne, Addr: kafkago.TCP(brokers...), Topic: cloudevents.TopicFulfillmentEvents, AllowAutoTopicCreation: false}
 	defer fulfillmentWriter.Close()
 	if err := fulfillmentWriter.WriteMessages(publishCtx, kafkago.Message{
 		Key:     []byte("evt-task-" + workUnitIdValue),
@@ -109,7 +109,7 @@ func TestConsumer_ProjectsRealBrokerMessages(t *testing.T) {
 	}
 
 	orderId := fmt.Sprintf("integration-kafka-order-%d", time.Now().UnixNano())
-	orderManagementWriter := &kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: cloudevents.TopicOrderManagementEvents, AllowAutoTopicCreation: false}
+	orderManagementWriter := &kafkago.Writer{RequiredAcks: kafkago.RequireOne, Addr: kafkago.TCP(brokers...), Topic: cloudevents.TopicOrderManagementEvents, AllowAutoTopicCreation: false}
 	defer orderManagementWriter.Close()
 	// ADR-0048: the fixture carries the additive top-level site_id the
 	// concurrent order-management producer change publishes, proving the

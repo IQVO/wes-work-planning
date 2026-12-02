@@ -58,10 +58,10 @@ func NewPickPlan(sku string, quantity int, unit string, fromBin string) (PickPla
 		return PickPlan{}, err
 	}
 	p := PickPlan{SKU: strings.TrimSpace(sku), Quantity: quantity, Unit: u, FromBin: strings.TrimSpace(fromBin)}
-	switch {
-	case p.SKU == "":
+	if p.SKU == "" {
 		return PickPlan{}, fmt.Errorf("%w: sku is required", ErrInvalidPickPlan)
-	case p.Quantity < 1:
+	}
+	if p.Quantity < 1 {
 		return PickPlan{}, fmt.Errorf("%w: quantity must be at least 1 (eaches), got %d", ErrInvalidPickPlan, quantity)
 	}
 	return p, nil
@@ -97,14 +97,16 @@ func NewCaseBreak(lpn, sku, looseBin, pickTaskId string) (CaseBreak, error) {
 		LPN: strings.TrimSpace(lpn), SKU: strings.TrimSpace(sku),
 		LooseBin: strings.TrimSpace(looseBin), PickTaskId: strings.TrimSpace(pickTaskId),
 	}
-	switch {
-	case b.LPN == "" || len(b.LPN) > maxLPNLen || !lpnPattern.MatchString(b.LPN):
+	if b.LPN == "" || len(b.LPN) > maxLPNLen || !lpnPattern.MatchString(b.LPN) {
 		return CaseBreak{}, fmt.Errorf("%w: lpn %q is not 1-%d characters of [A-Za-z0-9._-]", ErrInvalidCaseBreak, lpn, maxLPNLen)
-	case b.SKU == "":
+	}
+	if b.SKU == "" {
 		return CaseBreak{}, fmt.Errorf("%w: sku is required", ErrInvalidCaseBreak)
-	case b.LooseBin == "":
+	}
+	if b.LooseBin == "" {
 		return CaseBreak{}, fmt.Errorf("%w: loose_bin is required", ErrInvalidCaseBreak)
-	case b.PickTaskId == "":
+	}
+	if b.PickTaskId == "" {
 		return CaseBreak{}, fmt.Errorf("%w: pick_task_id is required", ErrInvalidCaseBreak)
 	}
 	return b, nil

@@ -63,7 +63,7 @@ func TestProductClassificationFromKafkaReachesWorkReleased(t *testing.T) {
 
 	hazmatSKU := fmt.Sprintf("SKU-HAZ-%d", suffix)
 	newer, stale := fmt.Sprintf("evt-pc-v2-%d", suffix), fmt.Sprintf("evt-pc-v1-%d", suffix)
-	writer := &kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: cloudevents.TopicProductMasterEvents, Balancer: &kafkago.Hash{}}
+	writer := &kafkago.Writer{RequiredAcks: kafkago.RequireOne, Addr: kafkago.TCP(brokers...), Topic: cloudevents.TopicProductMasterEvents, Balancer: &kafkago.Hash{}}
 	defer writer.Close()
 	if err := writer.WriteMessages(ctx,
 		productMasterMessage(t, newer, cloudevents.TypeProductClassified, hazmatSKU, map[string]any{

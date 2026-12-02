@@ -1,6 +1,7 @@
 package workunit
 
 import (
+	"math"
 	"time"
 
 	"github.com/claudioed/wes-work-planning/internal/domain/shared"
@@ -247,7 +248,7 @@ func WithLineNo(lineNo int) Option {
 
 // MaxLineNo is the largest valid line number: every line_no column in the
 // fleet is a 32-bit INTEGER, so it is math.MaxInt32.
-const MaxLineNo = 1<<31 - 1
+const MaxLineNo = math.MaxInt32
 
 // ValidateLineNo reports whether lineNo may be stored on a WorkUnit: 0
 // (unknown) or 1..MaxLineNo. Anything else is ErrInvalidLineNo.

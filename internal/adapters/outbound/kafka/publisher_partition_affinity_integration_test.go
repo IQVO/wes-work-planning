@@ -48,6 +48,7 @@ func TestPublisherKeysEveryEventOfOneWorkUnitOntoTheSamePartition(t *testing.T) 
 	createTopicWithPartitions(t, ctx, brokers, topic, numPartitions)
 
 	writer := &kafkago.Writer{
+		RequiredAcks:           kafkago.RequireOne,
 		Addr:                   kafkago.TCP(brokers...),
 		Topic:                  topic,
 		Balancer:               &kafkago.Hash{},

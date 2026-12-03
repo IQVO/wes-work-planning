@@ -38,7 +38,7 @@ func TestNewConsumer_TwoInstancesInARow_BothReplayFully(t *testing.T) {
 		t.Fatalf("create Kafka topic: %v", err)
 	}
 
-	writer := &kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: topic, AllowAutoTopicCreation: false}
+	writer := &kafkago.Writer{RequiredAcks: kafkago.RequireOne, Addr: kafkago.TCP(brokers...), Topic: topic, AllowAutoTopicCreation: false}
 	if err := writer.WriteMessages(ctx, kafkago.Message{
 		Value:   []byte(`{"specversion":"1.0","id":"0b7e6c1e-1f1a-4c55-9d8e-1a2b3c4d5e6f","source":"/warehouse/process-path-management","type":"com.warehouse.wes.process-path-management.processpath.ProcessPathCreated","subject":"ITEST2","time":"2026-09-30T12:00:00Z","datacontenttype":"application/json","dataschema":"urn:warehouse:process-path-management:events:ProcessPathCreated:v1","data":{"path_id":"ITEST2","match_prefix":"itest2","direct":true,"required_capabilities":["itest2"]}}`),
 		Headers: []kafkago.Header{cloudevents.ContentTypeHeader()},

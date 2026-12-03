@@ -104,7 +104,7 @@ func TestServer_ToolsListAndCall(t *testing.T) {
 	if res.IsError {
 		t.Fatalf("tool returned error: %+v", res.Content)
 	}
-	depth, ok := res.StructuredContent.(map[string]any)["backlogDepth"]
+	depth, ok := plainJSON(res.StructuredContent.(map[string]any))["backlogDepth"]
 	if !ok {
 		t.Fatalf("no backlogDepth in structured content: %+v", res.StructuredContent)
 	}
@@ -168,6 +168,7 @@ func TestServer_ReleaseNextWorkSucceeds(t *testing.T) {
 		t.Fatalf("release_next_work returned error: %+v", res.Content)
 	}
 	sc := res.StructuredContent.(map[string]any)
+	sc = plainJSON(sc) // numbers as float64 (go-sdk 1.9)
 	if sc["ref"] != "o1" {
 		t.Fatalf("expected earliest-CPT unit o1 released, got %+v", sc)
 	}

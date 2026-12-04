@@ -115,6 +115,11 @@ spec:
             - name: AUTOMATION_CAPACITY_CONSUMER_GROUP
               value: {{ .Values.config.automationCapacityConsumerGroup | quote }}
             {{- end }}
+            {{- /* ADR-0053: opt-in; slotplan (default) keeps today's order units. */}}
+            {{- if not (hasKey $extra "PICK_SOURCE_MODE") }}
+            - name: PICK_SOURCE_MODE
+              value: {{ .Values.config.pickSourceMode | quote }}
+            {{- end }}
             {{- if .Values.otel.enabled }}
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: {{ .Values.otel.endpoint | quote }}

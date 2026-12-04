@@ -23,6 +23,8 @@ type ApplyOrderAllocated struct {
 	processed       ports.ProcessedEventRepo
 	catalogue       ports.PathCatalogue
 	uow             ports.UnitOfWork
+	pickSource      PickSourceMode
+	pickMetrics     ports.PickSourceMetrics
 }
 
 func NewApplyOrderAllocated(enqueueWorkUnit *EnqueueWorkUnit, processed ports.ProcessedEventRepo, catalogue ports.PathCatalogue) *ApplyOrderAllocated {
@@ -36,12 +38,39 @@ func (uc *ApplyOrderAllocated) WithUnitOfWork(u ports.UnitOfWork) *ApplyOrderAll
 	return uc
 }
 
+// WithPickSource selects where an order line's pick plan comes from
+// (ADR-0053). The zero value, PickSourceSlotplan, is today's behaviour.
+func (uc *ApplyOrderAllocated) WithPickSource(m PickSourceMode) *ApplyOrderAllocated {
+	uc.pickSource = m
+	return uc
+}
+
+// WithPickSourceMetrics attaches the counters of the allocation branch;
+// optional (nil records nothing).
+func (uc *ApplyOrderAllocated) WithPickSourceMetrics(m ports.PickSourceMetrics) *ApplyOrderAllocated {
+	uc.pickMetrics = m
+	return uc
+}
+
+// OrderLineAllocation is one entry of order-management's additive
+// lines[].allocations (order-management ADR 0058): where inventory-storage
+// drew part of the line's reservation from. ContainerID is "" for stock in
+// no container.
+type OrderLineAllocation struct {
+	BinID       string
+	ContainerID string
+	Quantity    int
+}
+
 // OrderAllocatedLine is one allocated-and-released order line.
+// Allocations is optional (empty on events that predate it or when
+// order-management's ALLOCATION_DETAIL_MODE is off).
 type OrderAllocatedLine struct {
-	LineNo   int
-	SKU      string
-	PathId   string
-	GiftWrap bool
+	LineNo      int
+	SKU         string
+	PathId      string
+	GiftWrap    bool
+	Allocations []OrderLineAllocation
 }
 
 type ApplyOrderAllocatedRequest struct {
@@ -97,7 +126,8 @@ func (uc *ApplyOrderAllocated) enqueueRequests(req ApplyOrderAllocatedRequest) (
 		if err != nil {
 			return nil, err
 		}
-		if _, err := uc.catalogue.Lookup(pathId.String()); err != nil {
+		def, err := uc.catalogue.Lookup(pathId.String())
+		if err != nil {
 			return nil, err
 		}
 		// The line number is stored explicitly (ADR-0036) as well as
@@ -109,6 +139,7 @@ func (uc *ApplyOrderAllocated) enqueueRequests(req ApplyOrderAllocatedRequest) (
 		if workunit.ValidateLineNo(lineNo) != nil {
 			lineNo = 0
 		}
+		pick := uc.allocationPick(line, def.Id)
 		out = append(out, EnqueueWorkUnitRequest{
 			WorkUnitId: fmt.Sprintf("%s-line-%d", req.OrderId, line.LineNo),
 			PathId:     pathId,
@@ -122,6 +153,7 @@ func (uc *ApplyOrderAllocated) enqueueRequests(req ApplyOrderAllocatedRequest) (
 			SKU:      line.SKU,
 			GiftWrap: line.GiftWrap,
 			LineNo:   lineNo,
+			Pick:     pick,
 		})
 	}
 	return out, nil

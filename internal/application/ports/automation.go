@@ -35,3 +35,13 @@ type AutomationMetrics interface {
 	// would have refused.
 	ReleaseWouldHold(ctx context.Context, b automation.Binding, reason automation.Reason)
 }
+
+// PickSourceMetrics is the telemetry port of PICK_SOURCE_MODE=allocation
+// (ADR-0053). A nil PickSourceMetrics records nothing.
+type PickSourceMetrics interface {
+	// AllocationSplit counts a line over several allocations (kept
+	// plan-less: the split is phase 2 of ADR-0048).
+	AllocationSplit(ctx context.Context)
+	// AllocationMissing counts a line with no allocation in allocation mode.
+	AllocationMissing(ctx context.Context)
+}

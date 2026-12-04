@@ -138,10 +138,11 @@ func (c *Consumer) handleOrderManagementEvent(ctx context.Context, env ce.Event)
 	lines := make([]usecases.OrderAllocatedLine, 0, len(data.Lines))
 	for _, line := range data.Lines {
 		lines = append(lines, usecases.OrderAllocatedLine{
-			LineNo:   line.LineNo,
-			SKU:      line.SKU,
-			PathId:   line.PathId,
-			GiftWrap: line.GiftWrap,
+			LineNo:      line.LineNo,
+			SKU:         line.SKU,
+			PathId:      line.PathId,
+			GiftWrap:    line.GiftWrap,
+			Allocations: orderAllocations(line.Allocations),
 		})
 	}
 	_, err := c.applyOrderAllocated.Execute(ctx, usecases.ApplyOrderAllocatedRequest{
@@ -231,4 +232,16 @@ func (c *Consumer) handleSlottingEvent(ctx context.Context, env ce.Event) error 
 			"event_id", env.ID(), "plan_id", data.PlanId, "site_id", data.SiteId)
 	}
 	return nil
+}
+
+// orderAllocations maps the wire's lines[].allocations to the use case's.
+func orderAllocations(in []orderLineAllocationData) []usecases.OrderLineAllocation {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]usecases.OrderLineAllocation, 0, len(in))
+	for _, a := range in {
+		out = append(out, usecases.OrderLineAllocation{BinID: a.BinID, ContainerID: a.ContainerID, Quantity: a.Quantity})
+	}
+	return out
 }

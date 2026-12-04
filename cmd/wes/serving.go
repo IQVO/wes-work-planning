@@ -18,6 +18,7 @@ import (
 	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/kafkacatalog"
 	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/postgres"
 	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/system"
+	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/telemetry"
 	"github.com/claudioed/wes-work-planning/internal/application/ports"
 	"github.com/claudioed/wes-work-planning/internal/application/usecases"
 	"github.com/claudioed/wes-work-planning/internal/automationenv"
@@ -63,6 +64,8 @@ type serving struct {
 	// stopAutomation is set while its consumer runs (never when off).
 	automation     automationenv.Settings
 	stopAutomation func(ctx context.Context)
+	// pickSource is what PICK_SOURCE_MODE selected (ADR-0053).
+	pickSource usecases.PickSourceMode
 }
 
 // servingDeps is everything run() has wired by the time it can build the
@@ -79,6 +82,7 @@ type servingDeps struct {
 	classification          classificationWiring
 	replenishment           replenishmentWiring
 	automation              automationenv.Settings
+	pickSource              usecases.PickSourceMode
 	packViewGroupID         string
 }
 
@@ -114,6 +118,7 @@ func newServing(d servingDeps) *serving {
 		classification:          d.classification,
 		replenishment:           d.replenishment,
 		automation:              d.automation,
+		pickSource:              d.pickSource,
 		packViewGroupID:         d.packViewGroupID,
 	}
 }
@@ -290,7 +295,10 @@ func (s *serving) newInboundConsumer(groupID string) *inboundkafka.Consumer {
 	observeLabor := usecases.NewObserveLaborPlan(s.repos.laborPlanViews, s.repos.processedEvts).WithUnitOfWork(s.repos.uow)
 	observeInventory := usecases.NewObserveInventoryChange(s.repos.inventoryViews, s.repos.processedEvts).WithUnitOfWork(s.repos.uow)
 	applyTaskCompleted := usecases.NewApplyTaskCompleted(s.recordCompletion, s.repos.processedEvts).WithUnitOfWork(s.repos.uow)
-	applyOrderAllocated := usecases.NewApplyOrderAllocated(s.enqueueWorkUnit, s.repos.processedEvts, s.catalogue).WithUnitOfWork(s.repos.uow)
+	applyOrderAllocated := usecases.NewApplyOrderAllocated(s.enqueueWorkUnit, s.repos.processedEvts, s.catalogue).WithUnitOfWork(s.repos.uow).WithPickSource(s.pickSource)
+	if s.pickSource == usecases.PickSourceAllocation {
+		applyOrderAllocated.WithPickSourceMetrics(telemetry.NewPickSourceMetrics())
+	}
 	applyWorkDemandReleased := usecases.NewApplyWorkDemandReleased(s.enqueueWorkUnit, s.repos.processedEvts, s.catalogue).WithUnitOfWork(s.repos.uow)
 	// ADR-0040: SlotPlanApproved -> sequenced RELOCATE work units.
 	applySlotPlanApproved := usecases.NewApplySlotPlanApproved(s.repos.workUnits, s.repos.relocations, s.repos.pools, s.repos.slotPlans,

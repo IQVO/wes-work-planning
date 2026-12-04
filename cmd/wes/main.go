@@ -54,6 +54,10 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	pickSource, err := loadPickSourceMode(os.Getenv)
+	if err != nil {
+		return err
+	}
 
 	// catalogueConsumerCtx/cancelCatalogueConsumer are declared here
 	// because the Kafka catalogue source needs its own Run goroutine
@@ -109,6 +113,7 @@ func run(ctx context.Context) error {
 		classification:          classification,
 		replenishment:           replenishment,
 		automation:              automationCfg,
+		pickSource:              pickSource,
 		packViewGroupID:         packViewCfg.groupID,
 	}).run(ctx)
 }

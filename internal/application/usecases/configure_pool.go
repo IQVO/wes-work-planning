@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/claudioed/wes-work-planning/internal/application/ports"
+	"github.com/claudioed/wes-work-planning/internal/domain/automation"
 	"github.com/claudioed/wes-work-planning/internal/domain/release"
 	"github.com/claudioed/wes-work-planning/internal/domain/shared"
 )
@@ -30,6 +31,10 @@ type ConfigurePoolRequest struct {
 	PathId   shared.PathId
 	Mode     release.FeedMode
 	WIPLimit int
+	// AutomationBindings (ADR-0052) replaces the pool's bound automation
+	// subsystems. nil leaves them untouched (a body without the member); a
+	// pointer to an empty list clears them.
+	AutomationBindings *[]automation.Binding
 }
 
 // Execute applies the configuration and returns the pool as saved. It is
@@ -62,7 +67,13 @@ func (uc *ConfigurePool) configureOnce(ctx context.Context, req ConfigurePoolReq
 	if err != nil {
 		return nil, err
 	}
-	if created || changed {
+	boundChanged := false
+	if req.AutomationBindings != nil {
+		if boundChanged, err = pool.SetAutomationBindings(*req.AutomationBindings); err != nil {
+			return nil, err
+		}
+	}
+	if created || changed || boundChanged {
 		if err := uc.pools.Save(ctx, pool); err != nil {
 			return nil, err
 		}

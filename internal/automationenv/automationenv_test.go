@@ -50,3 +50,13 @@ func TestLoad_BadValuesNameTheVariable(t *testing.T) {
 		t.Errorf("bad factor (validated in every mode): %v", err)
 	}
 }
+
+func TestLoadForRelease_NeedsNeitherGroupNorBrokers(t *testing.T) {
+	s, err := automationenv.LoadForRelease(env(map[string]string{"AUTOMATION_CAPACITY_MODE": "enforce", "AUTOMATION_OPEN_WORK_FACTOR": "3"}))
+	if err != nil || !s.Enabled() || s.Config.OpenWorkFactor != 3 {
+		t.Fatalf("LoadForRelease = %+v, %v", s, err)
+	}
+	if _, err := automationenv.LoadForRelease(env(map[string]string{"AUTOMATION_CAPACITY_MODE": "bogus"})); err == nil {
+		t.Fatal("a bad mode must fail in every binary")
+	}
+}

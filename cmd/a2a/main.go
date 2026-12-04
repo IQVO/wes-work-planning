@@ -38,6 +38,7 @@ import (
 	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/telemetry"
 	"github.com/claudioed/wes-work-planning/internal/application/ports"
 	"github.com/claudioed/wes-work-planning/internal/application/usecases"
+	"github.com/claudioed/wes-work-planning/internal/automationenv"
 	"github.com/claudioed/wes-work-planning/internal/bootretry"
 )
 
@@ -87,6 +88,10 @@ func run() error {
 		return err
 	}
 	defer repos.close()
+	// ADR-0052: the same opt-in release rule as cmd/wes (default off).
+	if repos.automation, err = automationenv.LoadForRelease(os.Getenv); err != nil {
+		return err
+	}
 
 	classifications, err := buildClassificationLookup(os.Getenv("PRODUCT_CLASSIFICATION_MODE"), repos.pool, logger)
 	if err != nil {
@@ -122,6 +127,10 @@ type repositories struct {
 	workUnits ports.WorkUnitRepo
 	pool      *pgxpool.Pool
 	uow       ports.UnitOfWork
+	// automation is what AUTOMATION_CAPACITY_MODE selected (ADR-0052) and
+	// automationCapacity the read model it reads; zero value = off.
+	automation         automationenv.Settings
+	automationCapacity ports.AutomationCapacity
 	// close releases the Postgres pool.
 	close func()
 }
@@ -157,11 +166,12 @@ func wireRepositories(logger *slog.Logger, databaseURL string) (repositories, er
 		return repositories{}, err
 	}
 	return repositories{
-		pools:     postgres.NewWorkPoolRepo(pool),
-		workUnits: postgres.NewWorkUnitRepo(pool),
-		pool:      pool,
-		uow:       postgres.NewUnitOfWork(pool),
-		close:     pool.Close,
+		pools:              postgres.NewWorkPoolRepo(pool),
+		workUnits:          postgres.NewWorkUnitRepo(pool),
+		pool:               pool,
+		uow:                postgres.NewUnitOfWork(pool),
+		automationCapacity: postgres.NewAutomationCapacityRepo(pool),
+		close:              pool.Close,
 	}, nil
 }
 
@@ -222,7 +232,7 @@ func newA2ADeps(repos repositories, publisher ports.EventPublisher) inbounda2a.D
 	return inbounda2a.Deps{
 		SampleBacklog:     usecases.NewSampleBacklog(repos.pools, publisher, clock).WithUnitOfWork(repos.uow),
 		RebalanceDecision: usecases.NewRebalanceDecision(repos.pools, publisher, clock).WithUnitOfWork(repos.uow),
-		ReleaseNextWork:   usecases.NewReleaseNextWork(repos.pools, repos.workUnits, publisher, clock).WithUnitOfWork(repos.uow).WithMetrics(telemetry.NewReleaseMetrics()),
+		ReleaseNextWork:   repos.automation.Wire(usecases.NewReleaseNextWork(repos.pools, repos.workUnits, publisher, clock).WithUnitOfWork(repos.uow).WithMetrics(telemetry.NewReleaseMetrics()), repos.automationCapacity, telemetry.NewAutomationMetrics()),
 	}
 }
 

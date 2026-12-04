@@ -3,7 +3,11 @@
 // boundary.
 package http
 
-import "time"
+import (
+	"time"
+
+	"github.com/claudioed/wes-work-planning/internal/domain/automation"
+)
 
 // problemDetails is the RFC 7807 (https://www.rfc-editor.org/rfc/rfc7807)
 // Problem Details for HTTP APIs response shape used for every error
@@ -117,6 +121,15 @@ type relocationDTO struct {
 type configurePoolRequestDTO struct {
 	Mode     string `json:"mode"`
 	WIPLimit *int   `json:"wipLimit"`
+	// AutomationBindings (ADR-0052) is a pointer so an absent member leaves
+	// the pool's bindings untouched and an empty list clears them.
+	AutomationBindings *[]automationBindingDTO `json:"automationBindings"`
+}
+
+// automationBindingDTO names one automation subsystem a pool depends on.
+type automationBindingDTO struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
 }
 
 // poolConfigResponseDTO is the pool as configured, plus the live occupancy
@@ -128,6 +141,8 @@ type poolConfigResponseDTO struct {
 	WIPLimit     int    `json:"wipLimit"`
 	WIP          int    `json:"wip"`
 	BacklogDepth int    `json:"backlogDepth"`
+	// AutomationBindings is omitted when the pool is bound to nothing.
+	AutomationBindings []automationBindingDTO `json:"automationBindings,omitempty"`
 }
 
 type backlogSnapshotResponseDTO struct {
@@ -173,4 +188,28 @@ type inventoryViewResponseDTO struct {
 	SKU            string    `json:"sku"`
 	UsableQuantity int       `json:"usableQuantity"`
 	ObservedAt     time.Time `json:"observedAt"`
+}
+
+// toAutomationBindings maps the request member; nil stays nil (untouched).
+// Validation is the domain's (release.WorkPool.SetAutomationBindings).
+func toAutomationBindings(in *[]automationBindingDTO) *[]automation.Binding {
+	if in == nil {
+		return nil
+	}
+	out := make([]automation.Binding, 0, len(*in))
+	for _, b := range *in {
+		out = append(out, automation.Binding{Kind: automation.Kind(b.Kind), ID: b.ID})
+	}
+	return &out
+}
+
+func toAutomationBindingDTOs(in []automation.Binding) []automationBindingDTO {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]automationBindingDTO, 0, len(in))
+	for _, b := range in {
+		out = append(out, automationBindingDTO{Kind: string(b.Kind), ID: b.ID})
+	}
+	return out
 }

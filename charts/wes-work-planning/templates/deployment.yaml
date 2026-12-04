@@ -102,6 +102,19 @@ spec:
             - name: REPLENISHMENT_CONSUMER_GROUP
               value: {{ required "config.replenishmentConsumerGroup is required (REPLENISHMENT_CONSUMER_GROUP): the replenishment consumer is always on" .Values.config.replenishmentConsumerGroup | quote }}
             {{- end }}
+            {{- /* ADR-0052: opt-in; skipped per variable when extraEnv names it. */}}
+            {{- if not (hasKey $extra "AUTOMATION_CAPACITY_MODE") }}
+            - name: AUTOMATION_CAPACITY_MODE
+              value: {{ .Values.config.automationCapacityMode | quote }}
+            {{- end }}
+            {{- if not (hasKey $extra "AUTOMATION_OPEN_WORK_FACTOR") }}
+            - name: AUTOMATION_OPEN_WORK_FACTOR
+              value: {{ .Values.config.automationOpenWorkFactor | quote }}
+            {{- end }}
+            {{- if not (hasKey $extra "AUTOMATION_CAPACITY_CONSUMER_GROUP") }}
+            - name: AUTOMATION_CAPACITY_CONSUMER_GROUP
+              value: {{ .Values.config.automationCapacityConsumerGroup | quote }}
+            {{- end }}
             {{- if .Values.otel.enabled }}
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: {{ .Values.otel.endpoint | quote }}

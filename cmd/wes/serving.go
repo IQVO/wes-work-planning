@@ -86,7 +86,7 @@ type servingDeps struct {
 // over already-wired adapters.
 func newServing(d servingDeps) *serving {
 	clock := system.Clock{}
-	handlers := newHandlers(d.repos, d.publisher, clock, d.catalogue, d.classification.lookup, d.cfg.kafkaBrokers)
+	handlers := newHandlers(d.repos, d.publisher, clock, d.catalogue, d.classification.lookup, d.cfg.kafkaBrokers, d.automation)
 
 	server := &http.Server{
 		Addr:              d.cfg.httpAddr,

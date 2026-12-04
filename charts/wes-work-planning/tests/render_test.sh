@@ -98,8 +98,24 @@ tuned_groups="$(render --set config.consumerGroup=g1 --set config.productClassif
 [[ "$(env_value "$tuned_groups" REPLENISHMENT_CONSUMER_GROUP)" == "g3" ]] || fail "config.replenishmentConsumerGroup is not rendered"
 [[ "$(env_value "$tuned_groups" PACK_VIEW_CONSUMER_GROUP)" == "g4" ]] || fail "config.packViewConsumerGroup is not rendered"
 
-# No permissive / off / log value and no in-memory mention anywhere.
-if grep -qiE 'value: "?(permissive|off|log)"?$' <<<"$all_docs"; then fail "the render carries permissive/off/log, which the binaries reject at boot"; fi
+# ADR-0052: the automation capacity rule renders OFF by default on every binary that releases.
+[[ "$(env_value "$api_deployment" AUTOMATION_CAPACITY_MODE)" == "off" ]] || fail "AUTOMATION_CAPACITY_MODE must render off by default (api)"
+[[ "$(env_value "$api_deployment" AUTOMATION_OPEN_WORK_FACTOR)" == "0" ]] || fail "AUTOMATION_OPEN_WORK_FACTOR must render 0 by default (api)"
+[[ "$(env_value "$api_deployment" AUTOMATION_CAPACITY_CONSUMER_GROUP)" == "wes-work-planning-automation-capacity" ]] || fail "AUTOMATION_CAPACITY_CONSUMER_GROUP is not rendered by default"
+automation_on="$(render --set config.automationCapacityMode=enforce --set config.automationOpenWorkFactor=2 \
+  --set config.automationCapacityConsumerGroup=g5 --show-only templates/deployment.yaml)"
+[[ "$(env_value "$automation_on" AUTOMATION_CAPACITY_MODE)" == "enforce" ]] || fail "config.automationCapacityMode is not rendered"
+[[ "$(env_value "$automation_on" AUTOMATION_OPEN_WORK_FACTOR)" == "2" ]] || fail "config.automationOpenWorkFactor is not rendered"
+[[ "$(env_value "$automation_on" AUTOMATION_CAPACITY_CONSUMER_GROUP)" == "g5" ]] || fail "config.automationCapacityConsumerGroup is not rendered"
+for agent in mcp a2a; do
+  rendered="$(render --set "$agent.enabled=true" --set config.automationCapacityMode=observe --show-only "templates/$agent-deployment.yaml")"
+  [[ "$(env_value "$rendered" AUTOMATION_CAPACITY_MODE)" == "observe" ]] || fail "$agent: AUTOMATION_CAPACITY_MODE is not rendered"
+  [[ "$(env_value "$rendered" AUTOMATION_OPEN_WORK_FACTOR)" == "0" ]] || fail "$agent: AUTOMATION_OPEN_WORK_FACTOR is not rendered"
+done
+
+# No permissive / off / log value and no in-memory mention anywhere. The one legitimate "off" is
+# AUTOMATION_CAPACITY_MODE (ADR-0052, opt-in, default off), so its value line is dropped first.
+if sed '/name: AUTOMATION_CAPACITY_MODE/{n;d;}' <<<"$all_docs" | grep -qiE 'value: "?(permissive|off|log)"?$'; then fail "the render carries permissive/off/log, which the binaries reject at boot"; fi
 if grep -q 'DATABASE_URL: ""' <<<"$all_docs"; then fail "an empty DATABASE_URL must never be rendered"; fi
 if grep -qi 'in-memory' <<<"$all_docs"$'\n'"$notes"; then fail "the render mentions an in-memory mode"; fi
 

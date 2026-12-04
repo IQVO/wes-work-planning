@@ -221,6 +221,17 @@ config:
   # pack-level consumer (pack-aware work, ADR-0045). Must differ from the
   # classification group.
   packViewConsumerGroup: "wes-work-planning-pack-view"
+  # ADR-0052: release against automation capacity (material-flow-control's
+  # SubsystemCapacityChanged). OPT-IN: "off" (default) starts no consumer and
+  # leaves release byte-identical; "observe" fills the read model and counts
+  # what "enforce" would refuse; "enforce" answers 409 automation-capacity-held
+  # for a pool bound to an UNAVAILABLE or saturated subsystem. The group is the
+  # api-only STABLE group of the consumer (used only when the mode is not off);
+  # the factor is the open-work multiple of units available that saturates an
+  # AMR fleet / AS/RS (0 = saturation rule off, only UNAVAILABLE holds).
+  automationCapacityMode: "off"
+  automationCapacityConsumerGroup: "wes-work-planning-automation-capacity"
+  automationOpenWorkFactor: "0"
   # Outbox relay attempt cap (ADR-0039); OUTBOX_MAX_ATTEMPTS. A row that has
   # failed this many sends is excluded from the relay's claims and logged at
   # ERROR (it stays in outbox_events; re-arm it with attempts = 0, see the

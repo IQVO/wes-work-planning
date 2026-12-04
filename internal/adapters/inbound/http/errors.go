@@ -55,6 +55,7 @@ func statusFor(err error) int {
 	case errors.Is(err, ports.ErrNotFound):
 		return http.StatusNotFound
 	case errors.Is(err, release.ErrWIPLimitReached),
+		errors.Is(err, release.ErrAutomationHeld),
 		errors.Is(err, ports.ErrConcurrentModification),
 		errors.Is(err, release.ErrAlreadyReleased),
 		errors.Is(err, release.ErrDuplicateEntry),
@@ -75,6 +76,7 @@ func statusFor(err error) int {
 		errors.Is(err, workunit.ErrInvalidCaseBreak),
 		errors.Is(err, pickload.ErrInvalidQuantity),
 		errors.Is(err, release.ErrInvalidWIPLimit),
+		errors.Is(err, release.ErrInvalidAutomationBinding),
 		errors.Is(err, release.ErrUnknownFeedMode),
 		errors.Is(err, release.ErrUnknownEntry):
 		return http.StatusBadRequest
@@ -120,6 +122,7 @@ var problemCatalog = []problemCategory{
 	{ports.ErrNotFound, "not-found", "Resource not found", classRetryable},
 	{ports.ErrConcurrentModification, "concurrent-modification", "The work pool was modified concurrently; retry the request", classRetryable},
 	{release.ErrWIPLimitReached, "wip-limit-reached", "Release-fed pool WIP limit reached", classRetryable},
+	{release.ErrAutomationHeld, "automation-capacity-held", "Pool held by its automation subsystem", classRetryable},
 	{release.ErrAlreadyReleased, "work-pool-entry-already-released", "Work pool entry already released", classFinal},
 	{release.ErrDuplicateEntry, "work-unit-already-enqueued", "Work unit already enqueued in this pool", classFinal},
 	{release.ErrEmptyPool, "work-pool-empty", "Work pool is empty", classRetryable},
@@ -141,6 +144,7 @@ var problemCatalog = []problemCategory{
 	{pickload.ErrNotCaseMultiple, "quantity-not-case-multiple", "Quantity is not a whole number of cases", classRetryable},
 	{release.ErrUnknownEntry, "work-pool-entry-not-found", "Work unit not found in this pool", classRetryable},
 	{release.ErrInvalidWIPLimit, "invalid-wip-limit", "Invalid WIP limit", classFinal},
+	{release.ErrInvalidAutomationBinding, "invalid-automation-binding", "Invalid automation binding", classFinal},
 	{release.ErrUnknownFeedMode, "unknown-feed-mode", "Unknown work pool feed mode", classFinal},
 }
 

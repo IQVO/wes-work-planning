@@ -178,6 +178,7 @@ func problemFromUseCase(err error) *problem {
 		return &problem{Type: problemTypeBase + "/not-found", Title: "No work pool for that process path", Detail: err.Error(), Status: 404}
 	case errors.Is(err, release.ErrEmptyPool),
 		errors.Is(err, release.ErrWIPLimitReached),
+		errors.Is(err, release.ErrAutomationHeld),
 		errors.Is(err, release.ErrAlreadyReleased),
 		errors.Is(err, release.ErrDuplicateEntry):
 		return &problem{Type: problemTypeBase + "/business-rule", Title: "Request rejected by a domain rule", Detail: err.Error(), Status: 409}

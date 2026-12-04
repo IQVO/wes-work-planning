@@ -13,7 +13,7 @@ Date: 2026-12-04
 
 ## Status
 
-Proposed (2026-12-04). Amends [ADR 0050](./0050-every-problem-type-has-a-replay-class.md)
+Proposed (2026-12-04; Accepted when the last of its three PRs merges). Amends [ADR 0050](./0050-every-problem-type-has-a-replay-class.md)
 (two new problem types) and relies on [ADR 0028](./0028-processed-event-mark-atomic-with-handling.md)-style
 processed-event claims. Part of wave W0.4 of the network-and-WCS campaign.
 
@@ -95,7 +95,7 @@ W0.3 and is not needed here).
   `release_automation_held_total{kind,id,reason}` and
   `release_automation_would_hold_total{kind,id,reason}`; the table is the evidence for
   hold-time reports.
-- One migration (`0017`): `work_pools.automation_bindings JSONB NULL` and the table above.
+- Two migrations: `0017_automation_capacity` (the read model table) and `0018_work_pool_automation_bindings` (`work_pools.automation_bindings JSONB NULL`); both additive, neither touches an existing row.
 - Follow-ups outside this repo: remove `x-no-consumer-reason` on
   `SubsystemCapacityChanged` in material-flow-control (and refresh this repo's pin), the
   `AUTOMATION_*` values and chart env in warehouse-infra (left `off`), the ecosystem

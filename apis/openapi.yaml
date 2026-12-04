@@ -360,7 +360,10 @@ paths:
         "409":
           description: >
             The pool is empty (`work-pool-empty`), a release-fed pool is
-            already at its WIP limit (`wip-limit-reached`), the pool was
+            already at its WIP limit (`wip-limit-reached`), a pool bound to
+            an unavailable or saturated automation subsystem is held while
+            `AUTOMATION_CAPACITY_MODE=enforce` (`automation-capacity-held`,
+            retry when material-flow-control reports it available), the pool was
             modified concurrently (`concurrent-modification`), or the
             `Idempotency-Key` was already used with a different request
             (`idempotency-key-reused`). Distinguish by the problem `type`.
@@ -435,7 +438,9 @@ paths:
           description: >
             Malformed body, a missing `wipLimit`, a `wipLimit` that is not a
             positive integer (`invalid-wip-limit`), a `mode` other than
-            `ReleaseFed`/`FlowFed` (`unknown-feed-mode`), or a `pathId`
+            `ReleaseFed`/`FlowFed` (`unknown-feed-mode`), an
+            `automationBindings` entry with an unknown `kind`, an empty `id`
+            or more than 8 entries (`invalid-automation-binding`), or a `pathId`
             outside the deployment's declared process-path families
             (`unknown-path-id`).
           content:
@@ -1384,7 +1389,35 @@ components:
             `FlowFed` pools. May be set below the current WIP: nothing is
             evicted, releases pause until WIP drops below it.
           example: 200
+        automationBindings:
+          type: array
+          maxItems: 8
+          items:
+            $ref: "#/components/schemas/AutomationBinding"
+          description: >
+            The automation subsystems this pool's work depends on (ADR-0052).
+            When `AUTOMATION_CAPACITY_MODE=enforce` and a bound subsystem is
+            reported `UNAVAILABLE` (or saturated past
+            `AUTOMATION_OPEN_WORK_FACTOR`) by material-flow-control,
+            `POST /paths/{pathId}/work-releases` answers `409
+            automation-capacity-held`. Absent leaves the bindings untouched;
+            an empty list clears them. A pool with no bindings is never held.
       required: [mode, wipLimit]
+
+    AutomationBinding:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum: [AMR_FLEET, ASRS, STATION]
+          description: material-flow-control's `subsystem_kind`.
+          example: ASRS
+        id:
+          type: string
+          minLength: 1
+          description: material-flow-control's `subsystem_id`.
+          example: ASRS1
+      required: [kind, id]
 
     PoolConfigResponse:
       type: object
@@ -1410,6 +1443,13 @@ components:
           format: int64
           description: Entries still pending release.
           example: 12
+        automationBindings:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomationBinding"
+          description: >
+            The pool's bound automation subsystems (ADR-0052); omitted when
+            the pool is bound to nothing.
       required: [pathId, mode, wipLimit, wip, backlogDepth]
 
     BacklogSnapshotResponse:

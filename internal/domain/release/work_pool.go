@@ -1,6 +1,9 @@
 package release
 
-import "github.com/claudioed/wes-work-planning/internal/domain/shared"
+import (
+	"github.com/claudioed/wes-work-planning/internal/domain/automation"
+	"github.com/claudioed/wes-work-planning/internal/domain/shared"
+)
 
 // MaxWIPLimit is the largest WIP limit a pool accepts (2^31 - 1). The limit is
 // stored in a Postgres INTEGER column; a larger value used to be accepted by
@@ -96,6 +99,9 @@ type WorkPool struct {
 	wipLimit       int // only enforced when mode == ReleaseFed
 	alarmThreshold int // only informative when mode == FlowFed
 	entries        []poolEntry
+	// automationBindings are the automation subsystems this pool's work
+	// depends on (ADR-0052); empty = never held by automation.
+	automationBindings []automation.Binding
 	// version is the persisted optimistic-concurrency version (0 = never
 	// saved). A repository's Save must only succeed against the version it
 	// loaded -- see ports.ErrConcurrentModification.

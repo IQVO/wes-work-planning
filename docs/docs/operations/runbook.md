@@ -323,6 +323,21 @@ and, optionally, `MIGRATIONS_DATABASE_URL`) or
 Deployments that read it (api and mcp for OLTP; projector and reports for
 analytics). DSNs are read only at boot.
 
+### A pool is held by automation (`409 automation-capacity-held`)
+
+Only with `AUTOMATION_CAPACITY_MODE=enforce` and a pool whose `automationBindings` name a subsystem
+(ADR-0052). The problem `detail` names the subsystem and the reason (`UNAVAILABLE` or `SATURATED`).
+
+1. Read the last snapshot: `SELECT * FROM automation_capacity WHERE subsystem_kind = 'ASRS' AND subsystem_id = '<id>'`
+   (`status`, `open_work`, `units_available`, `measured_at`, `received_at`).
+2. The hold ends by itself when material-flow-control publishes a newer `SubsystemCapacityChanged`; there
+   is no expiry, so a stale `UNAVAILABLE` persists if MFC is down. Check `measured_at` first.
+3. To release now without waiting: `PUT /paths/{pathId}/pool` with the same body and
+   `"automationBindings": []` (unbinds the pool), or set `AUTOMATION_CAPACITY_MODE=observe`
+   (nothing is refused, `release_automation_would_hold_total` keeps counting) or `off`.
+4. Counters: `release_automation_held_total`, `release_automation_would_hold_total`,
+   `automation_capacity_observed_total` (`subsystem.kind`, `subsystem.id`, `hold.reason`).
+
 ### Change a path's WIP limit or feed mode
 
 `PUT /paths/{pathId}/pool` with `{"mode":"ReleaseFed"|"FlowFed","wipLimit":N}`

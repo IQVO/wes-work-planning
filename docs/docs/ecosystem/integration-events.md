@@ -377,6 +377,25 @@ exactly what fulfillment-execution's REPLENISH task decodes (its ADR 0050):
 All six members are always present. REPLENISH work never carries `relocation`
 or the transfer fields.
 
+### `warehouse.material-flow-control.events` — `com.warehouse.wes.material-flow-control.subsystemcapacity.SubsystemCapacityChanged` (opt-in, ADR-0052)
+
+Consumed only when `AUTOMATION_CAPACITY_MODE` is `observe` or `enforce` (default `off`: no consumer, no
+group). Group `AUTOMATION_CAPACITY_CONSUMER_GROUP` (stable, shared by every replica). Dispatch on the full
+type; the other six material-flow-control types are committed past, never dead-lettered. The producer's
+contract is pinned (`contracts/pinned.json`, `testdata/material-flow-control.asyncapi.yaml`); the consumer
+contract test is scoped to this one type and never asserts the producer's catalogue size.
+
+| `data` field | Use |
+|---|---|
+| `subsystem_kind` (`AMR_FLEET`/`ASRS`/`STATION`), `subsystem_id` | the row key of `automation_capacity` and a pool's `automationBindings` |
+| `status` (`AVAILABLE`/`DEGRADED`/`UNAVAILABLE`) | `UNAVAILABLE` holds a bound pool |
+| `units_total`, `units_available`, `open_work`, `capacity_per_hour` | saturation of an AMR fleet / AS/RS (`open_work > factor × units_available`) |
+| `buffer_limit`, `occupied`, `queue_depth` | meaningful only for `STATION` (`queue_depth > factor × max(buffer_limit, 1)`) |
+| `measured_at` | last write wins per `(kind, id)`: an older `measured_at` is dropped |
+
+A payload with an unknown kind or status, or a `data` that does not decode, is dead-lettered at once
+(`warehouse.material-flow-control.events.dlq`); a transient failure is retried like every consumer here.
+
 ### `warehouse.product-master.events` — `ProductClassified`
 
 Type `com.warehouse.wms.product-master.product.ProductClassified`, consumed

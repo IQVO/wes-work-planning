@@ -62,12 +62,16 @@ func (r *WorkPoolRepo) Save(ctx context.Context, wp *release.WorkPool) error {
 // returned before any entry row is touched (the caller's transaction rolls
 // back, nothing is lost, and the caller re-loads and retries).
 func saveVersionedPoolRow(ctx context.Context, tx querier, wp *release.WorkPool) error {
+	bindings, err := encodeBindings(wp.AutomationBindings())
+	if err != nil {
+		return err
+	}
 	if wp.Version() == 0 {
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO work_pools (path_id, mode, wip_limit, alarm_threshold, version)
-			VALUES ($1, $2, $3, $4, 1)
+			INSERT INTO work_pools (path_id, mode, wip_limit, alarm_threshold, version, automation_bindings)
+			VALUES ($1, $2, $3, $4, 1, $5)
 			ON CONFLICT (path_id) DO NOTHING
-		`, wp.PathId().String(), modeToString(wp.Mode()), wp.WIPLimit(), wp.AlarmThreshold())
+		`, wp.PathId().String(), modeToString(wp.Mode()), wp.WIPLimit(), wp.AlarmThreshold(), bindings)
 		if err != nil {
 			return err
 		}
@@ -77,9 +81,9 @@ func saveVersionedPoolRow(ctx context.Context, tx querier, wp *release.WorkPool)
 		return nil
 	}
 	tag, err := tx.Exec(ctx, `
-		UPDATE work_pools SET mode = $2, wip_limit = $3, alarm_threshold = $4, version = version + 1
+		UPDATE work_pools SET mode = $2, wip_limit = $3, alarm_threshold = $4, version = version + 1, automation_bindings = $6
 		WHERE path_id = $1 AND version = $5
-	`, wp.PathId().String(), modeToString(wp.Mode()), wp.WIPLimit(), wp.AlarmThreshold(), wp.Version())
+	`, wp.PathId().String(), modeToString(wp.Mode()), wp.WIPLimit(), wp.AlarmThreshold(), wp.Version(), bindings)
 	if err != nil {
 		return err
 	}
@@ -93,8 +97,9 @@ func (r *WorkPoolRepo) FindByPathId(ctx context.Context, pathId shared.PathId) (
 	var modeStr string
 	var wipLimit, alarmThreshold int
 	var version int64
-	row := querierFrom(ctx, r.pool).QueryRow(ctx, `SELECT mode, wip_limit, alarm_threshold, version FROM work_pools WHERE path_id = $1`, pathId.String())
-	if err := row.Scan(&modeStr, &wipLimit, &alarmThreshold, &version); err != nil {
+	var bindings []byte
+	row := querierFrom(ctx, r.pool).QueryRow(ctx, `SELECT mode, wip_limit, alarm_threshold, version, automation_bindings FROM work_pools WHERE path_id = $1`, pathId.String())
+	if err := row.Scan(&modeStr, &wipLimit, &alarmThreshold, &version, &bindings); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ports.ErrNotFound
 		}
@@ -108,6 +113,9 @@ func (r *WorkPoolRepo) FindByPathId(ctx context.Context, pathId shared.PathId) (
 
 	wp := release.NewWorkPool(pathId, mode, wipLimit, alarmThreshold)
 	wp.SetVersion(version)
+	if err := restoreBindings(wp, bindings); err != nil {
+		return nil, err
+	}
 
 	if err := hydratePoolEntries(ctx, querierFrom(ctx, r.pool), pathId, wp); err != nil {
 		return nil, err

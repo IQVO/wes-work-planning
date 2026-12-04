@@ -97,6 +97,7 @@ problem type of the package is unclassified, and their classes are nominal.
 | `not-found` | 404 | RETRYABLE | caller/event-supplied ids (the K1 consumer creates units from order-management events); the slug is shared with the router's own NUL-path 404 — mixed causes |
 | `concurrent-modification` | 409 | RETRYABLE | the optimistic-lock race after `retryOnPoolConflict`'s budget; nothing of this request was written |
 | `wip-limit-reached` | 409 | RETRYABLE | the WIP drains as completions land; raised before any write of this request |
+| `automation-capacity-held` | 409 | RETRYABLE | ADR 0052: the bound automation subsystem is UNAVAILABLE or saturated; raised before any write of this request, and MFC's next capacity fact clears it |
 | `work-pool-entry-already-released` | 409 | FINAL | a pool entry never un-releases (`Release`/`ReleaseNext` are at-most-once; `reconciledState` is a forward-only merge) — flipped from RETRYABLE on 2026-11-23 (addendum below) |
 | `work-unit-already-enqueued` | 409 | FINAL | the pool never removes a released or completed entry (`Withdraw` refuses both), and the duplicate is the caller-supplied id already present — flipped from RETRYABLE on 2026-11-23 |
 | `work-pool-empty` | 409 | RETRYABLE | work arrives: a later enqueue or an integration event |
@@ -118,6 +119,7 @@ problem type of the package is unclassified, and their classes are nominal.
 | `quantity-not-case-multiple` | 422 | RETRYABLE | computed against the event-fed active CASE pack level |
 | `work-pool-entry-not-found` | 400 | RETRYABLE | the entry may arrive later (an enqueue or an integration event) |
 | `invalid-wip-limit` | 400 | FINAL | the ConfigurePool body (a PUT: never behind the middleware) |
+| `invalid-automation-binding` | 400 | FINAL | ADR 0052: the ConfigurePool body's `automationBindings` member (a PUT: never behind the middleware) |
 | `unknown-feed-mode` | 400 | FINAL | the ConfigurePool body's enum (a PUT: never behind the middleware) |
 | `invalid-report-query` | 400 | FINAL | the reports query alone (a read-only binary, never behind the middleware) |
 | `dependency-unavailable` | 503 | RETRYABLE | a 5xx is never stored |

@@ -3,7 +3,14 @@
 // boundary.
 package http
 
-import "time"
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/claudioed/wes-work-planning/internal/domain/automation"
+)
 
 // problemDetails is the RFC 7807 (https://www.rfc-editor.org/rfc/rfc7807)
 // Problem Details for HTTP APIs response shape used for every error
@@ -117,6 +124,33 @@ type relocationDTO struct {
 type configurePoolRequestDTO struct {
 	Mode     string `json:"mode"`
 	WIPLimit *int   `json:"wipLimit"`
+	// AutomationBindings (ADR-0052): absent leaves the pool's bindings
+	// untouched, an empty list clears them.
+	AutomationBindings automationBindingsMember `json:"automationBindings"`
+}
+
+// automationBindingsMember tells an absent member (leave the bindings
+// untouched) from an empty list (clear them), and refuses JSON null: the
+// schema types the member as an array, not nullable. encoding/json calls
+// UnmarshalJSON on a value-typed field for null too, which a pointer would
+// swallow as "absent".
+type automationBindingsMember struct {
+	set   bool
+	items []automationBindingDTO
+}
+
+func (m *automationBindingsMember) UnmarshalJSON(b []byte) error {
+	if bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
+		return errors.New("automationBindings must be an array, not null")
+	}
+	m.set = true
+	return json.Unmarshal(b, &m.items)
+}
+
+// automationBindingDTO names one automation subsystem a pool depends on.
+type automationBindingDTO struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
 }
 
 // poolConfigResponseDTO is the pool as configured, plus the live occupancy
@@ -128,6 +162,8 @@ type poolConfigResponseDTO struct {
 	WIPLimit     int    `json:"wipLimit"`
 	WIP          int    `json:"wip"`
 	BacklogDepth int    `json:"backlogDepth"`
+	// AutomationBindings is omitted when the pool is bound to nothing.
+	AutomationBindings []automationBindingDTO `json:"automationBindings,omitempty"`
 }
 
 type backlogSnapshotResponseDTO struct {
@@ -173,4 +209,28 @@ type inventoryViewResponseDTO struct {
 	SKU            string    `json:"sku"`
 	UsableQuantity int       `json:"usableQuantity"`
 	ObservedAt     time.Time `json:"observedAt"`
+}
+
+// toAutomationBindings maps the request member; nil stays nil (untouched).
+// Validation is the domain's (release.WorkPool.SetAutomationBindings).
+func toAutomationBindings(in automationBindingsMember) *[]automation.Binding {
+	if !in.set {
+		return nil
+	}
+	out := make([]automation.Binding, 0, len(in.items))
+	for _, b := range in.items {
+		out = append(out, automation.Binding{Kind: automation.Kind(b.Kind), ID: b.ID})
+	}
+	return &out
+}
+
+func toAutomationBindingDTOs(in []automation.Binding) []automationBindingDTO {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]automationBindingDTO, 0, len(in))
+	for _, b := range in {
+		out = append(out, automationBindingDTO{Kind: string(b.Kind), ID: b.ID})
+	}
+	return out
 }

@@ -47,6 +47,11 @@ func (p *WorkPool) AutomationBindings() []automation.Binding {
 // non-empty id, and at most MaxAutomationBindings are kept. It reports
 // whether anything changed; on error the pool is untouched.
 func (p *WorkPool) SetAutomationBindings(bindings []automation.Binding) (changed bool, err error) {
+	// The bound applies to what the caller sent (the REST schema's maxItems),
+	// before duplicates are dropped.
+	if len(bindings) > MaxAutomationBindings {
+		return false, fmt.Errorf("%w: %d bindings, at most %d", ErrInvalidAutomationBinding, len(bindings), MaxAutomationBindings)
+	}
 	next := make([]automation.Binding, 0, len(bindings))
 	for _, b := range bindings {
 		if _, err := automation.NewBinding(string(b.Kind), b.ID); err != nil {
@@ -55,9 +60,6 @@ func (p *WorkPool) SetAutomationBindings(bindings []automation.Binding) (changed
 		if !slices.Contains(next, b) {
 			next = append(next, b)
 		}
-	}
-	if len(next) > MaxAutomationBindings {
-		return false, fmt.Errorf("%w: %d bindings, at most %d", ErrInvalidAutomationBinding, len(next), MaxAutomationBindings)
 	}
 	if slices.Equal(next, p.automationBindings) {
 		return false, nil

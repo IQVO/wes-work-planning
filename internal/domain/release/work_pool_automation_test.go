@@ -69,6 +69,32 @@ func TestWorkPool_SetAutomationBindings_Validates(t *testing.T) {
 	}
 }
 
+func TestWorkPool_SetAutomationBindings_BoundIsExactlyMax(t *testing.T) {
+	p := newAutomationPool(t)
+	at := func(n int) []automation.Binding {
+		out := make([]automation.Binding, n)
+		for i := range out {
+			out[i] = automation.Binding{Kind: automation.KindStation, ID: string(rune('a' + i))}
+		}
+		return out
+	}
+	if _, err := p.SetAutomationBindings(at(release.MaxAutomationBindings)); err != nil {
+		t.Fatalf("exactly %d bindings must be accepted: %v", release.MaxAutomationBindings, err)
+	}
+	if _, err := p.SetAutomationBindings(at(release.MaxAutomationBindings + 1)); !errors.Is(err, release.ErrInvalidAutomationBinding) {
+		t.Fatalf("%d bindings: err = %v, want ErrInvalidAutomationBinding", release.MaxAutomationBindings+1, err)
+	}
+	// The bound is on what the caller sent: a long list of one subsystem is
+	// refused too (the REST schema's maxItems), not silently deduplicated.
+	same := make([]automation.Binding, release.MaxAutomationBindings+1)
+	for i := range same {
+		same[i] = automation.Binding{Kind: automation.KindASRS, ID: "A1"}
+	}
+	if _, err := p.SetAutomationBindings(same); !errors.Is(err, release.ErrInvalidAutomationBinding) {
+		t.Fatalf("duplicates over the bound: err = %v, want ErrInvalidAutomationBinding", err)
+	}
+}
+
 func TestWorkPool_AutomationBindingsAreCopiedOut(t *testing.T) {
 	p := newAutomationPool(t)
 	_, _ = p.SetAutomationBindings([]automation.Binding{{Kind: automation.KindASRS, ID: "A1"}})

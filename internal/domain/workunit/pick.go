@@ -48,6 +48,21 @@ type PickPlan struct {
 	Quantity int
 	Unit     PickUnit
 	FromBin  string
+	// ContainerID is the optional licence plate of the container (tote) the
+	// pick is taken from (ADR-0053); "" = none known (omit-when-unknown).
+	ContainerID string
+}
+
+// WithContainerID returns the plan naming the container it is taken from.
+// The id is trimmed and held to the same shape as an LPN (1-64 of
+// [A-Za-z0-9._-]); "" leaves the plan without one.
+func (p PickPlan) WithContainerID(id string) (PickPlan, error) {
+	id = strings.TrimSpace(id)
+	if id != "" && (len(id) > maxLPNLen || !lpnPattern.MatchString(id)) {
+		return PickPlan{}, fmt.Errorf("%w: container id %q is not a 1-%d character licence plate", ErrInvalidPickPlan, id, maxLPNLen)
+	}
+	p.ContainerID = id
+	return p, nil
 }
 
 // NewPickPlan validates and builds a plan. Every string is trimmed. The SKU

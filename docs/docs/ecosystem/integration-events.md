@@ -219,6 +219,16 @@ other error is retried and then dead-lettered.
 }
 ```
 
+`lines[]` may also carry order-management's additive optional
+`allocations: [{"bin_id", "container_id"?, "quantity"}]` (its ADR 0058, only
+when its `ALLOCATION_DETAIL_MODE=on`). It is decoded always but used only with
+`PICK_SOURCE_MODE=allocation` ([ADR-0053](../adr/0053-pick-container-id-from-the-allocation.md)):
+a line with exactly one allocation becomes an EACH pick plan (`from_bin` = the
+allocation's bin) and its `WorkReleased` carries the optional
+`pick.container_id`; a line with several or no allocations keeps today's
+plan-less unit (counters `pick_allocation_split_total` /
+`pick_allocation_missing_total`). Default `slotplan`: ignored, byte-identical.
+
 Both event types share this identical `data` shape and are handled
 identically — both mean "these lines are ready to enqueue". This is the
 event-choreography replacement for order-management's former **synchronous**

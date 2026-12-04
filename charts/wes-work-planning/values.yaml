@@ -232,6 +232,13 @@ config:
   automationCapacityMode: "off"
   automationCapacityConsumerGroup: "wes-work-planning-automation-capacity"
   automationOpenWorkFactor: "0"
+  # ADR-0053: where an order line's pick plan comes from. OPT-IN: "slotplan"
+  # (default) is today's behaviour (the unit carries no pick plan, the event's
+  # lines[].allocations are ignored); "allocation" builds a pick plan from a
+  # line with EXACTLY ONE allocation (from_bin = its bin, container_id = its
+  # tote) and publishes pick.container_id. Needs order-management's
+  # ALLOCATION_DETAIL_MODE=on. Read by the api binary only.
+  pickSourceMode: "slotplan"
   # Outbox relay attempt cap (ADR-0039); OUTBOX_MAX_ATTEMPTS. A row that has
   # failed this many sends is excluded from the relay's claims and logged at
   # ERROR (it stays in outbox_events; re-arm it with attempts = 0, see the

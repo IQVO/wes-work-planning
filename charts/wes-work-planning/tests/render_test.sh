@@ -113,6 +113,11 @@ for agent in mcp a2a; do
   [[ "$(env_value "$rendered" AUTOMATION_OPEN_WORK_FACTOR)" == "0" ]] || fail "$agent: AUTOMATION_OPEN_WORK_FACTOR is not rendered"
 done
 
+# ADR-0053: PICK_SOURCE_MODE (cmd/wes only) renders slotplan (today) by default; allocation is opt-in.
+[[ "$(env_value "$api_deployment" PICK_SOURCE_MODE)" == "slotplan" ]] || fail "PICK_SOURCE_MODE must render slotplan by default (api)"
+pick_on="$(render --set config.pickSourceMode=allocation --show-only templates/deployment.yaml)"
+[[ "$(env_value "$pick_on" PICK_SOURCE_MODE)" == "allocation" ]] || fail "config.pickSourceMode is not rendered"
+
 # No permissive / off / log value and no in-memory mention anywhere. The one legitimate "off" is
 # AUTOMATION_CAPACITY_MODE (ADR-0052, opt-in, default off), so its value line is dropped first.
 if sed '/name: AUTOMATION_CAPACITY_MODE/{n;d;}' <<<"$all_docs" | grep -qiE 'value: "?(permissive|off|log)"?$'; then fail "the render carries permissive/off/log, which the binaries reject at boot"; fi

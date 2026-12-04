@@ -54,6 +54,16 @@ type orderLineData struct {
 	SKU      string `json:"sku"`
 	PathId   string `json:"path_id"`
 	GiftWrap bool   `json:"gift_wrap"`
+	// Allocations is order-management's additive, OPTIONAL member (its
+	// ADR 0058): absent decodes as none and behaves exactly as before.
+	Allocations []orderLineAllocationData `json:"allocations,omitempty"`
+}
+
+// orderLineAllocationData is one lines[].allocations entry.
+type orderLineAllocationData struct {
+	BinID       string `json:"bin_id"`
+	ContainerID string `json:"container_id,omitempty"`
+	Quantity    int    `json:"quantity"`
 }
 
 // workDemandReleasedData is network-inventory-planning's

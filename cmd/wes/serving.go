@@ -20,6 +20,7 @@ import (
 	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/system"
 	"github.com/claudioed/wes-work-planning/internal/application/ports"
 	"github.com/claudioed/wes-work-planning/internal/application/usecases"
+	"github.com/claudioed/wes-work-planning/internal/automationenv"
 )
 
 // serving groups everything the process needs from the moment the HTTP
@@ -58,6 +59,10 @@ type serving struct {
 	// set while the pack-level consumer runs.
 	packViewGroupID string
 	stopPackLevel   func(ctx context.Context)
+	// automation is what AUTOMATION_CAPACITY_MODE selected (ADR-0052);
+	// stopAutomation is set while its consumer runs (never when off).
+	automation     automationenv.Settings
+	stopAutomation func(ctx context.Context)
 }
 
 // servingDeps is everything run() has wired by the time it can build the
@@ -73,6 +78,7 @@ type servingDeps struct {
 	cancelCatalogueConsumer context.CancelFunc
 	classification          classificationWiring
 	replenishment           replenishmentWiring
+	automation              automationenv.Settings
 	packViewGroupID         string
 }
 
@@ -107,6 +113,7 @@ func newServing(d servingDeps) *serving {
 		kafkaCatalogue:          d.kafkaCatalogue,
 		classification:          d.classification,
 		replenishment:           d.replenishment,
+		automation:              d.automation,
 		packViewGroupID:         d.packViewGroupID,
 	}
 }
@@ -166,6 +173,11 @@ func (s *serving) run(ctx context.Context) error {
 	// REPLENISH work; always on (ADR-0044).
 	s.startReplenishmentConsumer()
 	defer s.stopReplenishmentConsumerBounded()
+
+	// The SubsystemCapacityChanged consumer (ADR-0052) feeds the automation
+	// capacity read model; opt-in, started only for observe or enforce.
+	s.startAutomationCapacityConsumer()
+	defer s.stopAutomationCapacityConsumerBounded()
 
 	// The ProductPackLevelDeclared/Retired/Measured consumer (ADR-0045) feeds
 	// the local pack-level copy; always on (ADR-0044).
@@ -313,6 +325,7 @@ func (s *serving) gracefulShutdown(cancelConsumer context.CancelFunc, consumer *
 	}
 	s.stopClassificationConsumer(ctx)
 	s.stopReplenishmentConsumer(ctx)
+	s.stopAutomationCapacityConsumer(ctx)
 	s.stopPackLevelConsumer(ctx)
 	s.cancelCatalogueConsumer()
 	if s.kafkaCatalogue != nil {

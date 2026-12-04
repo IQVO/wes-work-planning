@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/wes-work-planning/internal/automationenv"
 )
 
 // serviceName is this service's identity in OTel resource attributes and
@@ -47,6 +48,10 @@ func run(ctx context.Context) error {
 	replenishmentCfg := loadReplenishmentConfig(cfg.kafkaBrokers)
 	packViewCfg := loadPackViewConfig(cfg.kafkaBrokers)
 	if err := validateBootConfig(cfg, classificationCfg, replenishmentCfg, packViewCfg); err != nil {
+		return err
+	}
+	automationCfg, err := automationenv.Load(os.Getenv, cfg.kafkaBrokers)
+	if err != nil {
 		return err
 	}
 
@@ -103,6 +108,7 @@ func run(ctx context.Context) error {
 		cancelCatalogueConsumer: cancelCatalogueConsumer,
 		classification:          classification,
 		replenishment:           replenishment,
+		automation:              automationCfg,
 		packViewGroupID:         packViewCfg.groupID,
 	}).run(ctx)
 }

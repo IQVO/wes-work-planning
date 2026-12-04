@@ -3,6 +3,7 @@ package kafka
 import (
 	"context"
 	"errors"
+	"strconv"
 	"time"
 
 	kafkago "github.com/segmentio/kafka-go"
@@ -14,6 +15,8 @@ const (
 	hdrDLQSourceTopic = "x-dlq-source-topic"
 	hdrDLQError       = "x-dlq-error"
 	hdrDLQFailedAt    = "x-dlq-failed-at"
+	hdrDLQPartition   = "x-dlq-source-partition"
+	hdrDLQOffset      = "x-dlq-source-offset"
 )
 
 // dlqTopicSuffix names the dead-letter topic a poison message is
@@ -136,3 +139,17 @@ const dlqBatchTimeout = 10 * time.Millisecond
 
 // dlqRequiredAcks makes a dead-letter write wait for every in-sync replica.
 const dlqRequiredAcks = kafkago.RequireAll
+
+// deadLetterMessage is the raw, unmodified message with the error context
+// stamped as headers (so the body stays byte-identical for a manual replay).
+func deadLetterMessage(topic string, msg kafkago.Message, cause error) kafkago.Message {
+	headers := append([]kafkago.Header{}, msg.Headers...)
+	headers = append(headers,
+		kafkago.Header{Key: hdrDLQSourceTopic, Value: []byte(topic)},
+		kafkago.Header{Key: hdrDLQPartition, Value: []byte(strconv.Itoa(msg.Partition))},
+		kafkago.Header{Key: hdrDLQOffset, Value: []byte(strconv.FormatInt(msg.Offset, 10))},
+		kafkago.Header{Key: hdrDLQError, Value: []byte(cause.Error())},
+		kafkago.Header{Key: hdrDLQFailedAt, Value: []byte(time.Now().UTC().Format(time.RFC3339))},
+	)
+	return kafkago.Message{Key: msg.Key, Value: msg.Value, Headers: headers}
+}

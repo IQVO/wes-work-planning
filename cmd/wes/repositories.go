@@ -30,8 +30,12 @@ type repositories struct {
 	relocations ports.RelocationWorkRepo
 	slotPlans   ports.SlotPlanRepo
 	pickFaces   ports.ForwardPickFaceLookup
-	pgPool      *pgxpool.Pool
-	uow         ports.UnitOfWork
+	// automationCapacity is the read model of material-flow-control's
+	// SubsystemCapacityChanged (ADR-0052); used only when
+	// AUTOMATION_CAPACITY_MODE is observe or enforce.
+	automationCapacity ports.AutomationCapacityRepo
+	pgPool             *pgxpool.Pool
+	uow                ports.UnitOfWork
 }
 
 // wireRepositories opens the Postgres outbound side; DATABASE_URL is
@@ -108,15 +112,16 @@ func postgresRepositories(databaseURL, migrationsDatabaseURL, migrationsPath str
 	}
 	workUnits := postgres.NewWorkUnitRepo(pool)
 	return repositories{
-		pools:          postgres.NewWorkPoolRepo(pool),
-		workUnits:      workUnits,
-		laborPlanViews: postgres.NewLaborPlanViewRepo(pool),
-		inventoryViews: postgres.NewInventoryViewRepo(pool),
-		processedEvts:  postgres.NewProcessedEventRepo(pool),
-		relocations:    workUnits,
-		slotPlans:      postgres.NewSlotPlanRepo(pool),
-		pickFaces:      workUnits,
-		pgPool:         pool,
-		uow:            postgres.NewUnitOfWork(pool),
+		pools:              postgres.NewWorkPoolRepo(pool),
+		workUnits:          workUnits,
+		laborPlanViews:     postgres.NewLaborPlanViewRepo(pool),
+		inventoryViews:     postgres.NewInventoryViewRepo(pool),
+		processedEvts:      postgres.NewProcessedEventRepo(pool),
+		relocations:        workUnits,
+		slotPlans:          postgres.NewSlotPlanRepo(pool),
+		pickFaces:          workUnits,
+		pgPool:             pool,
+		automationCapacity: postgres.NewAutomationCapacityRepo(pool),
+		uow:                postgres.NewUnitOfWork(pool),
 	}, nil
 }

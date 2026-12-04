@@ -4,6 +4,9 @@
 package http
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/claudioed/wes-work-planning/internal/domain/automation"
@@ -121,9 +124,27 @@ type relocationDTO struct {
 type configurePoolRequestDTO struct {
 	Mode     string `json:"mode"`
 	WIPLimit *int   `json:"wipLimit"`
-	// AutomationBindings (ADR-0052) is a pointer so an absent member leaves
-	// the pool's bindings untouched and an empty list clears them.
-	AutomationBindings *[]automationBindingDTO `json:"automationBindings"`
+	// AutomationBindings (ADR-0052): absent leaves the pool's bindings
+	// untouched, an empty list clears them.
+	AutomationBindings automationBindingsMember `json:"automationBindings"`
+}
+
+// automationBindingsMember tells an absent member (leave the bindings
+// untouched) from an empty list (clear them), and refuses JSON null: the
+// schema types the member as an array, not nullable. encoding/json calls
+// UnmarshalJSON on a value-typed field for null too, which a pointer would
+// swallow as "absent".
+type automationBindingsMember struct {
+	set   bool
+	items []automationBindingDTO
+}
+
+func (m *automationBindingsMember) UnmarshalJSON(b []byte) error {
+	if bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
+		return errors.New("automationBindings must be an array, not null")
+	}
+	m.set = true
+	return json.Unmarshal(b, &m.items)
 }
 
 // automationBindingDTO names one automation subsystem a pool depends on.
@@ -192,12 +213,12 @@ type inventoryViewResponseDTO struct {
 
 // toAutomationBindings maps the request member; nil stays nil (untouched).
 // Validation is the domain's (release.WorkPool.SetAutomationBindings).
-func toAutomationBindings(in *[]automationBindingDTO) *[]automation.Binding {
-	if in == nil {
+func toAutomationBindings(in automationBindingsMember) *[]automation.Binding {
+	if !in.set {
 		return nil
 	}
-	out := make([]automation.Binding, 0, len(*in))
-	for _, b := range *in {
+	out := make([]automation.Binding, 0, len(in.items))
+	for _, b := range in.items {
 		out = append(out, automation.Binding{Kind: automation.Kind(b.Kind), ID: b.ID})
 	}
 	return &out

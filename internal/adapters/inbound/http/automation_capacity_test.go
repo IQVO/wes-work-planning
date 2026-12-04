@@ -92,3 +92,16 @@ func TestPostRelease_ModeOffIgnoresBindingsAndCapacity(t *testing.T) {
 		t.Fatalf("release with mode off = %d %s, want 200 as before this feature", rec.Code, rec.Body.String())
 	}
 }
+
+// The schema types automationBindings as an array (not nullable): null and a
+// non-array are refused, never read as "absent" (found by the Schemathesis
+// contract run).
+func TestPutPool_AutomationBindingsMustBeAnArray(t *testing.T) {
+	router, _ := automationRouter(t, automation.ModeOff)
+	for name, value := range map[string]any{"null": nil, "an object": map[string]string{"kind": "ASRS", "id": "A1"}, "a string": "ASRS/A1"} {
+		rec := doJSON(t, router, http.MethodPut, "/paths/pick-a/pool", map[string]any{"mode": "ReleaseFed", "wipLimit": 5, "automationBindings": value})
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "/malformed-request-body") {
+			t.Errorf("%s: %d %s, want 400 malformed-request-body", name, rec.Code, rec.Body.String())
+		}
+	}
+}

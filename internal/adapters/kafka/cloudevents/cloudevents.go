@@ -52,6 +52,9 @@ const (
 	// integration topic (ReplenishmentRequested / ReplenishmentCancelled,
 	// ADR-0042).
 	TopicPickFaceReplenishmentEvents = "warehouse.pick-face-replenishment.events"
+	// TopicMaterialFlowControlEvents is material-flow-control's integration
+	// topic; only SubsystemCapacityChanged is read from it (ADR-0052).
+	TopicMaterialFlowControlEvents = "warehouse.material-flow-control.events"
 )
 
 // Full CloudEvents `type` strings this service CONSUMES from other bounded
@@ -88,6 +91,10 @@ const (
 	// Pending (ADR-0042). ReplenishmentCompleted is ignored.
 	TypeReplenishmentRequested = "com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentRequested"
 	TypeReplenishmentCancelled = "com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentCancelled"
+	// TypeSubsystemCapacityChanged is material-flow-control's capacity
+	// snapshot of an AMR fleet, an AS/RS or a station (ADR-0052). The other
+	// six types on its topic are skipped, never dead-lettered.
+	TypeSubsystemCapacityChanged = "com.warehouse.wes.material-flow-control.subsystemcapacity.SubsystemCapacityChanged"
 )
 
 // ErrNotCloudEvent marks a message that is not a valid CloudEvents 1.0 event.

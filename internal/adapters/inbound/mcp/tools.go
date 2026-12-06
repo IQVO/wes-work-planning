@@ -116,17 +116,24 @@ func (d Deps) registerTools(server *mcp.Server) {
 	// read-only (ADR-0037, gap fix D17): non-read-only, destructive per
 	// governance charter §4.2, non-idempotent (every qualifying call
 	// publishes again). The descriptions name the side effect (§4.4).
+	// Every tool here is authority L3 (ADR-0054): a published event is a
+	// state change, so neither telemetry tool can be L1 or L2.
 	addTool(server, &mcp.Tool{
 		Name:        "get_backlog_telemetry",
 		Description: "Return the live backlog read model for a process path: pending backlog depth, released WIP, feed mode (ReleaseFed or FlowFed), and whether it is over its alarm threshold. Side effect: when the pool is over its alarm threshold, every call publishes a BacklogThresholdBreached event to the work-planning and analytics topics.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: &destructive, IdempotentHint: notIdempotent},
+		Meta:        authorityMeta(authorityL3),
 	}, d.getBacklogTelemetry)
 
 	addTool(server, &mcp.Tool{
 		Name:        "get_rebalance_recommendation",
 		Description: "Return the Drum-Buffer-Rope flow-balancing recommendation for a process path: NoActionNeeded, ThrottleUpstream (a flow-fed path over its alarm threshold), or ReassignLabor (a release-fed path saturated at its WIP limit with work still backlogged). Side effect: every ThrottleUpstream answer publishes a PathThrottled event and every ReassignLabor answer publishes a LaborReassignmentFlagged event to the work-planning and analytics topics.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: &destructive, IdempotentHint: notIdempotent},
+		Meta:        authorityMeta(authorityL3),
 	}, d.getRebalanceRecommendation)
+
+	// The side-effect-free query halves of the two tools above (ADR-0055).
+	d.registerQueryTools(server)
 
 	// Write tool: releases the next priority-ordered unit into a pool.
 	// Annotated destructive (non-read-only, non-idempotent — each call
@@ -137,6 +144,7 @@ func (d Deps) registerTools(server *mcp.Server) {
 		Name:        "release_next_work",
 		Description: "Release the next highest-priority (earliest-CPT) pending work unit into a process path's pool, per the release policy. Rejected if the path has no pool, the pool is empty, or a release-fed pool is already at its WIP limit. Returns the released unit's id, CPT, and reference.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: &destructive, IdempotentHint: notIdempotent},
+		Meta:        authorityMeta(authorityL3),
 	}, d.releaseNextWork)
 }
 

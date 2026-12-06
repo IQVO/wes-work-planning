@@ -34,6 +34,8 @@ suffixes — for example `wes.work_units.released` is queried as
 | Instrument | Type | Unit | Attributes | Emitted by | Source |
 |---|---|---|---|---|---|
 | `wes.work_units.released` | Int64 counter | `{work_unit}` | `path.id` | `cmd/wes` and `cmd/mcp`, once per work unit actually released by `ReleaseNextWork` (recorded in the use case after the commit, not in the handler) ([ADR-0013](../adr/0013-standard-metrics-convention.md)) | `internal/adapters/outbound/telemetry/release_metrics.go` |
+| `wes.flow_sampler.signals_raised` | Int64 counter | `{event}` | `path.id`, `signal` (`BacklogThresholdBreached`, `PathThrottled`, `LaborReassignmentFlagged`) | `cmd/wes`: one per alarm the owner-side sampler committed (rising edge or reassert), recorded after the commit ([ADR-0057](../adr/0057-owner-side-flow-sampler.md)) | `internal/adapters/outbound/telemetry/flow_sampler_metrics.go` |
+| `wes.flow_sampler.path_failures` | Int64 counter | `{path}` | — | `cmd/wes`: one per path whose sample failed (retried on the next tick) | `internal/adapters/outbound/telemetry/flow_sampler_metrics.go` |
 | `wes.outbox.lag_seconds` | Float64 observable gauge | `s` | — | `cmd/wes` (the relay is always on). Age of the oldest unpublished `outbox_events` row, 0 when drained; sampled by a query at each collection | `internal/adapters/outbound/postgres/outbox_metrics.go` |
 
 No `circuit_breaker.state` gauge is registered: no outbound client builds a
@@ -118,6 +120,8 @@ Messages worth alerting or searching on:
 | `outbox relay: row reached the attempt cap and is no longer claimed` | ERROR | one row failed `OUTBOX_MAX_ATTEMPTS` sends and is excluded from claims (ADR-0039); fields `outbox_id`, `topic`, `event_type`, `key`, `attempts`, `max_attempts`, `error`. Alert on it: an event was not delivered |
 | `outbox relay configured` | INFO | boot: the relay's `outbox_max_attempts` |
 | `housekeeping sweep failed` / `housekeeping sweep removed rows` | ERROR / INFO | retention sweeper outcome |
+| `flow sample pass raised signals` / `flow sample pass had failures` | INFO / WARN | owner-side flow sampler pass (ADR-0057); fields `sampled`, `skipped`, `failed`, `raised` (and `error`) |
+| `flow sampler configured` / `flow sampler disabled: ...` | INFO / WARN | boot: the sampler's `interval` and `reassert_interval`, or `FLOW_SAMPLER_INTERVAL=0` |
 | `retrying` / `succeeded after retry` | WARN / INFO | boot-time dial retry (`op` = `run migrations`, `ping postgres`, `connect to the process-path catalogue topic`, ...) |
 | `kafka consumer did not stop before the shutdown deadline` (and the same for `outbox relay`, `product classification consumer`) | WARN | drain exceeded the 5 s shutdown budget |
 | `outbox lag gauge unavailable` | WARN | an instrument could not be created; the service runs without it |

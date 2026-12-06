@@ -27,9 +27,9 @@ func newTestRouter(t *testing.T) http.Handler {
 	clock := memory.SystemClock{}
 	publisher := events.NewLogPublisher(slog.Default())
 	deps := inbounda2a.Deps{
-		SampleBacklog:     usecases.NewSampleBacklog(pools, publisher, clock),
-		RebalanceDecision: usecases.NewRebalanceDecision(pools, publisher, clock),
-		ReleaseNextWork:   usecases.NewReleaseNextWork(pools, workUnits, publisher, clock),
+		PeekBacklogTelemetry:        usecases.NewPeekBacklogTelemetry(pools),
+		PeekRebalanceRecommendation: usecases.NewPeekRebalanceRecommendation(pools),
+		ReleaseNextWork:             usecases.NewReleaseNextWork(pools, workUnits, publisher, clock),
 	}
 	return newRouter(inbounda2a.Handler(inbounda2a.NewExecutor(deps)),
 		inbounda2a.Card(inbounda2a.Config{AgentURL: "http://localhost:8093/", Version: "test"}),
@@ -162,7 +162,7 @@ func TestNewA2ADeps_WiresEveryUseCase(t *testing.T) {
 	}
 	deps := newA2ADeps(repos, events.NewLogPublisher(nil))
 
-	if deps.SampleBacklog == nil || deps.RebalanceDecision == nil || deps.ReleaseNextWork == nil {
+	if deps.PeekBacklogTelemetry == nil || deps.PeekRebalanceRecommendation == nil || deps.ReleaseNextWork == nil {
 		t.Fatal("every A2A use case must be wired")
 	}
 }

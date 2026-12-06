@@ -221,18 +221,19 @@ func wireEventPublisher(logger *slog.Logger, kafkaBrokers string, repos reposito
 }
 
 // newA2ADeps wires the A2A adapter's Deps over the SAME use cases the HTTP
-// and MCP adapters use: SampleBacklog and RebalanceDecision (the flow_status
-// skill's composed read) and ReleaseNextWork (the release_next_work skill),
-// each in the repositories' UnitOfWork so the state change and its events
-// commit together (ADR-0014). publisher is whatever wireEventPublisher chose —
-// the A2A agent publishes through the platform's outbox exactly like cmd/wes
-// and cmd/mcp do.
+// and MCP adapters use: the side-effect-free PeekBacklogTelemetry and
+// PeekRebalanceRecommendation queries (the flow_status skill's composed read,
+// ADR-0055/ADR-0056: no publisher, no unit of work) and ReleaseNextWork (the
+// release_next_work skill) in the repositories' UnitOfWork so the state
+// change and its events commit together (ADR-0014). publisher is whatever
+// wireEventPublisher chose — release_next_work publishes through the
+// platform's outbox exactly like cmd/wes and cmd/mcp do.
 func newA2ADeps(repos repositories, publisher ports.EventPublisher) inbounda2a.Deps {
 	clock := system.Clock{}
 	return inbounda2a.Deps{
-		SampleBacklog:     usecases.NewSampleBacklog(repos.pools, publisher, clock).WithUnitOfWork(repos.uow),
-		RebalanceDecision: usecases.NewRebalanceDecision(repos.pools, publisher, clock).WithUnitOfWork(repos.uow),
-		ReleaseNextWork:   repos.automation.Wire(usecases.NewReleaseNextWork(repos.pools, repos.workUnits, publisher, clock).WithUnitOfWork(repos.uow).WithMetrics(telemetry.NewReleaseMetrics()), repos.automationCapacity, telemetry.NewAutomationMetrics()),
+		PeekBacklogTelemetry:        usecases.NewPeekBacklogTelemetry(repos.pools),
+		PeekRebalanceRecommendation: usecases.NewPeekRebalanceRecommendation(repos.pools),
+		ReleaseNextWork:             repos.automation.Wire(usecases.NewReleaseNextWork(repos.pools, repos.workUnits, publisher, clock).WithUnitOfWork(repos.uow).WithMetrics(telemetry.NewReleaseMetrics()), repos.automationCapacity, telemetry.NewAutomationMetrics()),
 	}
 }
 

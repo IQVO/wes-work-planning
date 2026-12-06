@@ -211,7 +211,8 @@ func TestEval_ToolRegistryMatchesGolden(t *testing.T) {
 		if tool.Annotations != nil {
 			readOnly = tool.Annotations.ReadOnlyHint
 		}
-		got = append(got, fmt.Sprintf("%s\t%t\t%t", tool.Name, readOnly, destructive))
+		authority, _ := tool.Meta[authorityKey].(string)
+		got = append(got, fmt.Sprintf("%s\t%t\t%t\t%s", tool.Name, readOnly, destructive, authority))
 	}
 	sort.Strings(got)
 

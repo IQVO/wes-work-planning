@@ -13,6 +13,7 @@ import (
 
 	inboundhttp "github.com/claudioed/wes-work-planning/internal/adapters/inbound/http"
 	inboundkafka "github.com/claudioed/wes-work-planning/internal/adapters/inbound/kafka"
+	"github.com/claudioed/wes-work-planning/internal/adapters/inbound/schedule"
 	"github.com/claudioed/wes-work-planning/internal/adapters/kafka/cloudevents"
 	outboundkafka "github.com/claudioed/wes-work-planning/internal/adapters/outbound/kafka"
 	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/kafkacatalog"
@@ -66,6 +67,10 @@ type serving struct {
 	stopAutomation func(ctx context.Context)
 	// pickSource is what PICK_SOURCE_MODE selected (ADR-0053).
 	pickSource usecases.PickSourceMode
+	// flowSampler raises the flow alarms with no caller (ADR-0057); nil when
+	// FLOW_SAMPLER_INTERVAL=0. stopFlowSampler is set while it runs.
+	flowSampler     *schedule.FlowSampler
+	stopFlowSampler func(ctx context.Context)
 }
 
 // servingDeps is everything run() has wired by the time it can build the
@@ -84,6 +89,7 @@ type servingDeps struct {
 	automation              automationenv.Settings
 	pickSource              usecases.PickSourceMode
 	packViewGroupID         string
+	flowSampler             *schedule.FlowSampler
 }
 
 // newServing builds the HTTP handlers, the server, and the serving group
@@ -120,6 +126,7 @@ func newServing(d servingDeps) *serving {
 		automation:              d.automation,
 		pickSource:              d.pickSource,
 		packViewGroupID:         d.packViewGroupID,
+		flowSampler:             d.flowSampler,
 	}
 }
 
@@ -164,6 +171,12 @@ func (s *serving) run(ctx context.Context) error {
 	// is stopped, and awaited, before run returns so the deferred pool close
 	// in main never races an in-flight sweep.
 	defer s.startHousekeeper()()
+
+	// The owner-side flow sampler (ADR-0057) raises the flow alarms through
+	// the outbox the relay above drains; gracefulShutdown stops it before the
+	// relay's final pass, and this defer waits for it on any other exit.
+	s.stopFlowSampler = s.startFlowSampler()
+	defer s.stopFlowSampler(context.Background())
 
 	consumerCtx, cancelConsumer := context.WithCancel(context.Background())
 	defer cancelConsumer()
@@ -326,6 +339,11 @@ func (s *serving) gracefulShutdown(cancelConsumer context.CancelFunc, consumer *
 	s.handlers.Readiness.SetNotReady()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	// No new flow sample starts (ADR-0057); the path in flight commits before
+	// the relay's final pass below.
+	if s.stopFlowSampler != nil {
+		s.stopFlowSampler(ctx)
+	}
 	cancelConsumer()
 	waitDone(ctx, s.logger, "kafka consumer", consumerDone)
 	if consumer != nil {

@@ -2,7 +2,9 @@
 # MAKES (technology + operation + business) and every event it consumes.
 #
 # Outbound a2a / mcp calls: NONE (cmd/a2a and cmd/mcp only serve; flow_status composes
-# SampleBacklog + RebalanceDecision in-process). Sibling facts arrive only as events.
+# the side-effect-free PeekBacklogTelemetry + PeekRebalanceRecommendation queries
+# in-process and publishes nothing, ADR-0056, so it triggers no interaction below).
+# Sibling facts arrive only as events.
 # The one outbound REST call (the MCP report tool -> this context's own wes-reports
 # service, GET /reports/throughput[/freshness]) is NOT declared: it has no use case in
 # internal/application/usecases and its contract is apis/openapi-reports.yaml, which an
@@ -228,7 +230,6 @@ interactions:
       triggers:
         - { kind: api, via: rest, ref: sampleBacklog, actor: "human:supervisor" }
         - { kind: api, via: mcp, ref: get_backlog_telemetry, actor: "agent:mcp-client" }
-        - { kind: api, via: a2a, ref: flow_status, actor: "agent:a2a-client" }
       purpose: "Raise the alarm that a path's backlog crossed its alarm threshold when its telemetry is sampled."
       criticality: best-effort
       onFailure: outbox-retry
@@ -246,7 +247,6 @@ interactions:
       triggers:
         - { kind: api, via: rest, ref: sampleBacklog, actor: "human:supervisor" }
         - { kind: api, via: mcp, ref: get_backlog_telemetry, actor: "agent:mcp-client" }
-        - { kind: api, via: a2a, ref: flow_status, actor: "agent:a2a-client" }
       purpose: "Analytics copy of BacklogThresholdBreached for the throughput data product (cmd/wes-projector)."
       criticality: best-effort
       onFailure: outbox-retry
@@ -264,7 +264,6 @@ interactions:
       triggers:
         - { kind: api, via: rest, ref: sampleBacklog, actor: "human:supervisor" }
         - { kind: api, via: mcp, ref: get_backlog_telemetry, actor: "agent:mcp-client" }
-        - { kind: api, via: a2a, ref: flow_status, actor: "agent:a2a-client" }
       purpose: "Report the path's remaining admission capacity for a CPT cutoff (only when the caller supplies cutoffAt), consumed by order-management and network-fulfillment (ADR-0018)."
       criticality: best-effort
       onFailure: outbox-retry
@@ -282,7 +281,6 @@ interactions:
       triggers:
         - { kind: api, via: rest, ref: sampleBacklog, actor: "human:supervisor" }
         - { kind: api, via: mcp, ref: get_backlog_telemetry, actor: "agent:mcp-client" }
-        - { kind: api, via: a2a, ref: flow_status, actor: "agent:a2a-client" }
       purpose: "Analytics copy of PathCapacityChanged for the throughput data product (cmd/wes-projector)."
       criticality: best-effort
       onFailure: outbox-retry
@@ -302,7 +300,6 @@ interactions:
       triggers:
         - { kind: api, via: rest, ref: rebalanceDecision, actor: "human:supervisor" }
         - { kind: api, via: mcp, ref: get_rebalance_recommendation, actor: "agent:mcp-client" }
-        - { kind: api, via: a2a, ref: flow_status, actor: "agent:a2a-client" }
       purpose: "Record the flow-balancing decision to throttle upstream release into a path."
       criticality: best-effort
       onFailure: outbox-retry
@@ -320,7 +317,6 @@ interactions:
       triggers:
         - { kind: api, via: rest, ref: rebalanceDecision, actor: "human:supervisor" }
         - { kind: api, via: mcp, ref: get_rebalance_recommendation, actor: "agent:mcp-client" }
-        - { kind: api, via: a2a, ref: flow_status, actor: "agent:a2a-client" }
       purpose: "Analytics copy of PathThrottled for the throughput data product (cmd/wes-projector)."
       criticality: best-effort
       onFailure: outbox-retry
@@ -338,7 +334,6 @@ interactions:
       triggers:
         - { kind: api, via: rest, ref: rebalanceDecision, actor: "human:supervisor" }
         - { kind: api, via: mcp, ref: get_rebalance_recommendation, actor: "agent:mcp-client" }
-        - { kind: api, via: a2a, ref: flow_status, actor: "agent:a2a-client" }
       purpose: "Record the flow-balancing decision to flag labor for reassignment to a path."
       criticality: best-effort
       onFailure: outbox-retry
@@ -356,7 +351,6 @@ interactions:
       triggers:
         - { kind: api, via: rest, ref: rebalanceDecision, actor: "human:supervisor" }
         - { kind: api, via: mcp, ref: get_rebalance_recommendation, actor: "agent:mcp-client" }
-        - { kind: api, via: a2a, ref: flow_status, actor: "agent:a2a-client" }
       purpose: "Analytics copy of LaborReassignmentFlagged for the throughput data product (cmd/wes-projector)."
       criticality: best-effort
       onFailure: outbox-retry

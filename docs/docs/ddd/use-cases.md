@@ -131,7 +131,11 @@ removed in stage E: `POST /paths/{pathId}/charge` and `POST /paths/{pathId}/plan
 ### SampleBacklog
 
 - **Trigger**: `GET /paths/{pathId}/telemetry[?cutoffAt=<RFC3339>]` → `200`;
-  MCP tool `get_backlog_telemetry`; MCP resource `telemetry://{pathId}/backlog`.
+  MCP tool `get_backlog_telemetry`. The side-effect-free query half
+  `PeekBacklogTelemetry` serves MCP `peek_backlog_telemetry`, the MCP resource
+  `telemetry://{pathId}/backlog` and the A2A `flow_status` skill, and publishes
+  nothing ([ADR-0055](../adr/0055-cqs-peek-query-tools.md),
+  [ADR-0056](../adr/0056-a2a-flow-status-and-backlog-resource-are-queries.md)).
 - **Inputs**: `pathId`; optional `cutoffAt` (REST only).
 - **Output**: `backlogDepth` (pending), `wip` (released, not completed), `mode`,
   `overAlarmThreshold`; with `cutoffAt` also `remainingCapacityKnown` and
@@ -139,8 +143,8 @@ removed in stage E: `POST /paths/{pathId}/charge` and `POST /paths/{pathId}/plan
 - **Invariants**: the pool exists (`404`); a present-but-empty or malformed
   `cutoffAt` is `400`.
 - **Events**: `BacklogThresholdBreached` whenever the backlog exceeds the
-  alarm threshold (so this read publishes — including through the MCP tool
-  and resource; the tool is therefore annotated non-read-only, destructive,
+  alarm threshold (so this read publishes — including through the MCP tool,
+  which is therefore annotated non-read-only, destructive,
   [ADR-0037](../adr/0037-mcp-annotations-for-event-raising-tools.md));
   `PathCapacityChanged` when `cutoffAt` is supplied
   ([ADR-0018](../adr/0018-path-capacity-changed.md)).

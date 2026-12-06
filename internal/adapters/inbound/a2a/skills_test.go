@@ -23,6 +23,7 @@ var base = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 // persistence and the clock are in-memory.
 type harness struct {
 	deps      Deps
+	publisher *events.LogPublisher
 	pools     *memory.WorkPoolRepo
 	workUnits *memory.WorkUnitRepo
 	enqueue   *usecases.EnqueueWorkUnit
@@ -38,10 +39,11 @@ func newHarness(t *testing.T) *harness {
 
 	return &harness{
 		deps: Deps{
-			SampleBacklog:     usecases.NewSampleBacklog(pools, publisher, clock),
-			RebalanceDecision: usecases.NewRebalanceDecision(pools, publisher, clock),
-			ReleaseNextWork:   usecases.NewReleaseNextWork(pools, workUnits, publisher, clock),
+			PeekBacklogTelemetry:        usecases.NewPeekBacklogTelemetry(pools),
+			PeekRebalanceRecommendation: usecases.NewPeekRebalanceRecommendation(pools),
+			ReleaseNextWork:             usecases.NewReleaseNextWork(pools, workUnits, publisher, clock),
 		},
+		publisher: publisher,
 		pools:     pools,
 		workUnits: workUnits,
 		enqueue:   usecases.NewEnqueueWorkUnit(workUnits, pools, publisher, clock),

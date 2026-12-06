@@ -66,7 +66,7 @@ Behaviour worth knowing:
   `omitempty`. `from` and `to` must be non-empty.
 - **The two telemetry tools publish events, so they are not read-only**
   ([ADR-0037](../adr/0037-mcp-annotations-for-event-raising-tools.md)):
-  `get_backlog_telemetry` (and the resource below) run `SampleBacklog`,
+  `get_backlog_telemetry` runs `SampleBacklog`,
   which publishes `BacklogThresholdBreached` when the pool is over its alarm
   threshold — the same as `GET /paths/{pathId}/telemetry`.
   `get_rebalance_recommendation` publishes `PathThrottled` /
@@ -92,8 +92,12 @@ Behaviour worth knowing:
 
 | URI template | MIME type | Content |
 |---|---|---|
-| `telemetry://{pathId}/backlog` | `application/json` | the same JSON as `get_backlog_telemetry` for that path |
+| `telemetry://{pathId}/backlog` | `application/json` | the same JSON as `peek_backlog_telemetry` for that path |
 
+The resource runs the side-effect-free `PeekBacklogTelemetry` query: reading
+it publishes no event, even when the pool is over its alarm threshold
+([ADR-0056](../adr/0056-a2a-flow-status-and-backlog-resource-are-queries.md)).
+`TestBacklogResource_PublishesNothing` proves it with a recording publisher.
 A URI that does not match `telemetry://<one segment>/backlog` is rejected.
 
 ## Prompt

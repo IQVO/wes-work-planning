@@ -14,6 +14,8 @@ Domain source of truth: `/Users/claudioed/docs/fulfillment-reference-ddd.md` and
 `/Users/claudioed/warehouse-systems-ddd.md`. Use the ubiquitous language from
 `.claude/rules/domain-model.md`; do not invent synonyms.
 
+Agent authority: every MCP tool and A2A skill declares a level (`com.warehouse/authority` _meta / `authority:L<n>` skill tag; L1 read, L2 recommend, L3 write - ADR 0054).
+
 ## Hard rules
 
 ### Architecture (NON-NEGOTIABLE)

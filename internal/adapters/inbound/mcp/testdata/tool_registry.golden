@@ -1,3 +1,3 @@
-get_backlog_telemetry	false	true
-get_rebalance_recommendation	false	true
-release_next_work	false	true
+get_backlog_telemetry	false	true	L3
+get_rebalance_recommendation	false	true	L3
+release_next_work	false	true	L3

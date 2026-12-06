@@ -173,5 +173,6 @@ func (d Deps) registerReportTool(server *mcp.Server) {
 		Name:        "get_release_throughput_report",
 		Description: "Return the Release Throughput & Backlog Health report (work released, work units completed, backlog-threshold breaches, path throttles, rate-deviation detections) per process path and hour, for a time window, optionally filtered by path. Reads via the wes-reports REST service.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly},
+		Meta:        authorityMeta(authorityL1),
 	}, d.getThroughputReport)
 }

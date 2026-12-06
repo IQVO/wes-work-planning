@@ -88,7 +88,7 @@ func Card(cfg Config) *a2a.AgentCard {
 				ID:          skillFlowStatus,
 				Name:        "Flow status for a process path",
 				Description: "Composed read for one process path: backlog telemetry (pending depth, released WIP, feed mode, alarm state) plus the flow-balancing recommendation (NoActionNeeded, ThrottleUpstream, or ReassignLabor). Side effect: telemetry sampling publishes BacklogThresholdBreached when the pool is over its alarm threshold, and every ThrottleUpstream/ReassignLabor answer publishes PathThrottled/LaborReassignmentFlagged to the work-planning and analytics topics.",
-				Tags:        []string{"wes", "flow-balancing", "telemetry", "read"},
+				Tags:        []string{"wes", "flow-balancing", "telemetry", "write", "authority:L3"},
 				InputModes:  []string{contentTypeJSON},
 				Examples: []string{
 					`{"skill":"flow_status","arguments":{"pathId":"pick-zone-a"}}`,
@@ -98,7 +98,7 @@ func Card(cfg Config) *a2a.AgentCard {
 				ID:          skillReleaseNextWork,
 				Name:        "Release the next work unit",
 				Description: "Admits the next highest-priority (earliest CPT) pending work unit into a path's work pool, exactly as the REST and MCP surfaces do, and publishes WorkReleased through the transactional outbox. Safe by construction: at most one unit per call, rejected once the WIP limit is reached or the pool is empty.",
-				Tags:        []string{"wes", "release", "write"},
+				Tags:        []string{"wes", "release", "write", "authority:L3"},
 				InputModes:  []string{contentTypeJSON},
 				Examples: []string{
 					`{"skill":"release_next_work","arguments":{"pathId":"pick-zone-a"}}`,

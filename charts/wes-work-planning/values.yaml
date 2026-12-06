@@ -250,6 +250,17 @@ config:
   # duration, which orders it against other RELOCATE work in the pool.
   # Malformed or non-positive falls back to 24h.
   relocationCptHorizon: "24h"
+  # ADR-0057: the owner-side flow sampler. cmd/wes (every replica) samples
+  # every pooled path of an active family and raises BacklogThresholdBreached,
+  # PathThrottled and LaborReassignmentFlagged itself, edge-triggered; replicas
+  # never double-emit (per-path SKIP LOCKED claim + latch, same transaction as
+  # the outbox rows). FLOW_SAMPLER_INTERVAL: Go duration between passes;
+  # "0" turns the sampler off (the events then come only from callers of the
+  # get_*/REST commands). FLOW_SAMPLER_REASSERT_INTERVAL: raise a signal that
+  # is STILL active again after this long; "0" = rising edge only. Malformed
+  # or negative values fall back to the defaults below (the binary's own).
+  flowSamplerInterval: "30s"
+  flowSamplerReassertInterval: "15m"
 
 database:
   # REQUIRED (one of url / existingSecret): DATABASE_URL is mandatory.

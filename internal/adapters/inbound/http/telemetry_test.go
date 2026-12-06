@@ -118,3 +118,40 @@ func lastLogRecord(t *testing.T, logs *bytes.Buffer) map[string]any {
 	}
 	return record
 }
+
+// TestHealthzProbeStaysOutOfTelemetry pins the probe-exclusion half of the
+// standard: the kubelet hits /healthz every few seconds, and those hits must
+// open neither an otelchi server span nor a request-duration sample.
+func TestHealthzProbeStaysOutOfTelemetry(t *testing.T) {
+	var logs bytes.Buffer
+	router, exporter := newTracedRouter(t, &logs)
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /healthz = %d, want 200: the probe must keep answering", rec.Code)
+	}
+	if spans := exporter.GetSpans(); len(spans) != 0 {
+		t.Fatalf("/healthz produced %d spans, want none: probes must stay out of traces", len(spans))
+	}
+}
+
+// TestReportsRouterExcludesTheLivenessProbe does the same for the wes-reports
+// reader service's router, which carries the same fleet middleware.
+func TestReportsRouterExcludesTheLivenessProbe(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tracerProvider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	otel.SetTracerProvider(tracerProvider)
+	t.Cleanup(func() { _ = tracerProvider.Shutdown(t.Context()) })
+
+	router := inboundhttp.NewReportsRouter(&inboundhttp.ReportsHandlers{}, "wes-reports", slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)))
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /healthz = %d, want 200: the probe must keep answering", rec.Code)
+	}
+	if spans := exporter.GetSpans(); len(spans) != 0 {
+		t.Fatalf("/healthz produced %d spans, want none: probes must stay out of traces", len(spans))
+	}
+}

@@ -2,7 +2,7 @@
 id: tools
 title: MCP tools, resources and prompts
 sidebar_label: MCP tools
-description: Every tool, resource template and prompt the cmd/mcp server exposes, with input fields, read-only/destructive annotations and output shapes, captured from a live tools/list.
+description: Every tool, resource template and prompt the cmd/mcp server exposes, with authority levels, input fields, read-only/destructive annotations and output shapes, captured from a live tools/list.
 ---
 
 # MCP tools, resources and prompts
@@ -22,15 +22,23 @@ also pinned by `internal/adapters/inbound/mcp/testdata/tool_registry.golden`.
 
 ## Tools
 
-| Tool | Annotations | Input (required unless marked optional) | Output | Use case |
-|---|---|---|---|---|
-| `get_backlog_telemetry` | `readOnlyHint: false`, **`destructiveHint: true`**, `idempotentHint: false` (publishes `BacklogThresholdBreached`, [ADR-0037](../adr/0037-mcp-annotations-for-event-raising-tools.md)) | `pathId` (string, non-empty) | `{pathId, backlogDepth, wip, mode, overAlarmThreshold}` | `SampleBacklog` |
-| `get_rebalance_recommendation` | `readOnlyHint: false`, **`destructiveHint: true`**, `idempotentHint: false` (publishes `PathThrottled` / `LaborReassignmentFlagged`, ADR-0037) | `pathId` | `{pathId, action, backlogDepth, wip}`; `action` is `NoActionNeeded`, `ThrottleUpstream` or `ReassignLabor` | `RebalanceDecision` |
-| `release_next_work` | `readOnlyHint: false`, **`destructiveHint: true`**, `idempotentHint: false` | `pathId` | `{workUnitId, cpt, ref}` of the released unit | `ReleaseNextWork` |
-| `get_release_throughput_report` | `readOnlyHint: true`, `idempotentHint: false` | `from`, `to` (RFC3339, `[from, to)`); optional `pathId`, `granularity` | `{rows: [{pathId, hourBucket, workReleased, workUnitCompleted, backlogThresholdBreached, pathThrottled, rateDeviationDetected}]}` (`rateDeviationDetected` is reserved, always 0) | calls `GET /reports/throughput` on `cmd/wes-reports` ([`apis/openapi-reports.yaml`](https://github.com/IQVO/wes-work-planning/blob/develop/apis/openapi-reports.yaml)) |
+| Tool | Authority | Annotations | Input (required unless marked optional) | Output | Use case |
+|---|---|---|---|---|---|
+| `get_backlog_telemetry` | L3 | `readOnlyHint: false`, **`destructiveHint: true`**, `idempotentHint: false` (publishes `BacklogThresholdBreached`, [ADR-0037](../adr/0037-mcp-annotations-for-event-raising-tools.md)) | `pathId` (string, non-empty) | `{pathId, backlogDepth, wip, mode, overAlarmThreshold}` | `SampleBacklog` |
+| `get_rebalance_recommendation` | L3 | `readOnlyHint: false`, **`destructiveHint: true`**, `idempotentHint: false` (publishes `PathThrottled` / `LaborReassignmentFlagged`, ADR-0037) | `pathId` | `{pathId, action, backlogDepth, wip}`; `action` is `NoActionNeeded`, `ThrottleUpstream` or `ReassignLabor` | `RebalanceDecision` |
+| `release_next_work` | L3 | `readOnlyHint: false`, **`destructiveHint: true`**, `idempotentHint: false` | `pathId` | `{workUnitId, cpt, ref}` of the released unit | `ReleaseNextWork` |
+| `get_release_throughput_report` | L1 | `readOnlyHint: true`, `idempotentHint: false` | `from`, `to` (RFC3339, `[from, to)`); optional `pathId`, `granularity` | `{rows: [{pathId, hourBucket, workReleased, workUnitCompleted, backlogThresholdBreached, pathThrottled, rateDeviationDetected}]}` (`rateDeviationDetected` is reserved, always 0) | calls `GET /reports/throughput` on `cmd/wes-reports` ([`apis/openapi-reports.yaml`](https://github.com/IQVO/wes-work-planning/blob/develop/apis/openapi-reports.yaml)) |
 
 Behaviour worth knowing:
 
+- **Authority levels** ([ADR-0054](../adr/0054-agent-authority-levels.md),
+  Agentic Standard AS-1): every tool declares its level in
+  `_meta["com.warehouse/authority"]`. The three always-on tools are **L3**:
+  `release_next_work` releases work, and the two telemetry tools publish
+  events (ADR-0037), so they are neither L1 reads nor L2 recommendations.
+  The report tool is L1. `TestEveryAgentToolDeclaresAuthority` fails on a
+  missing level or one that disagrees with `readOnlyHint`, and the golden
+  registry pins the level as its 4th column.
 - **Registered conditionally**: `get_release_throughput_report` exists only
   when `REPORTS_BASE_URL` is set; it never opens the analytical database
   ([ADR-0011](../adr/0011-analytical-data-product.md)). Its HTTP client has a

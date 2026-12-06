@@ -171,6 +171,7 @@ const sidebars: SidebarsConfig = {
         'adr/0047-fleet-rest-api-guideline',
         'adr/0048-site-and-forward-pick-face-on-released-work',
         'adr/0049-charge-forecast-and-shift-plan-move-to-warehouse-planning',
+        'adr/0054-agent-authority-levels',
       ],
     },
   ],

@@ -161,6 +161,25 @@ removed in stage E: `POST /paths/{pathId}/charge` and `POST /paths/{pathId}/plan
   annotated non-read-only, destructive,
   [ADR-0037](../adr/0037-mcp-annotations-for-event-raising-tools.md)).
 
+### SampleFlowSignals (owner-side sampler)
+
+- **Trigger**: none from outside. `schedule.FlowSampler` in `cmd/wes` runs
+  it at start and every `FLOW_SAMPLER_INTERVAL`
+  ([ADR-0057](../adr/0057-owner-side-flow-sampler.md)).
+- **Inputs**: every path that has a work pool (`ports.WorkPoolPaths`), minus
+  the paths whose family the catalogue no longer recognises.
+- **Rule**: the same projection as `SampleBacklog` / `RebalanceDecision`.
+  Each signal goes through a `flowsignal` latch. A signal is raised on the
+  rising edge, and again only after `FLOW_SAMPLER_REASSERT_INTERVAL` while it
+  lasts. A cleared signal re-arms.
+- **Invariants**: per path, one unit of work holds four steps: the latch
+  claim (`FOR UPDATE SKIP LOCKED`), the pool read, the outbox insert and the
+  latch save. So replicas never double-emit, and a failed publish is retried
+  rather than lost. A path sampled less than half an interval ago is skipped.
+- **Events**: `BacklogThresholdBreached`, `PathThrottled`,
+  `LaborReassignmentFlagged`, the same events as the two commands above. The
+  commands keep raising them on every qualifying call (ADR-0037).
+
 ### ConfigurePool
 
 - **Trigger**: `PUT /paths/{pathId}/pool` → `200`.

@@ -215,6 +215,37 @@ or `housekeeping sweep failed` (ERROR). Every statement is idempotent, so N
 replicas sweeping is harmless. `processed_events` is **not** swept and grows
 with every consumed event.
 
+## Owner-side flow sampler
+
+`schedule.FlowSampler` ([ADR-0057](../adr/0057-owner-side-flow-sampler.md))
+runs in every `cmd/wes` replica. It runs one pass at start, then one every
+`FLOW_SAMPLER_INTERVAL` (30 s; `0` = off).
+
+A pass visits every path that has a work pool and whose family the
+catalogue still recognises. For each path, in one transaction, it:
+
+1. claims the path's `flow_signal_latches` row (`FOR UPDATE SKIP LOCKED`; a
+   row held by another replica is skipped);
+2. skips the path if it was sampled less than half an interval ago;
+3. reads the pool;
+4. writes the raised alarms to the outbox and saves the latches.
+
+An alarm is raised on the rising edge, and again only after
+`FLOW_SAMPLER_REASSERT_INTERVAL` (15 m; `0` = edge only) while the condition
+lasts. A cleared condition re-arms its latch.
+
+Shutdown stops the sampler first. The path in flight finishes (at most 5 s)
+before the relay's final pass.
+
+Routine procedures:
+
+- **Re-announce an active breach now.** Clear the path's latch:
+  `UPDATE flow_signal_latches SET backlog_breached_at = NULL, path_throttled_at = NULL, labor_reassignment_at = NULL, sampled_at = NULL WHERE path_id = '<path>'`.
+  The next pass raises every still-active signal again.
+- **Silence the sampler.** Set `FLOW_SAMPLER_INTERVAL=0`
+  (`config.flowSamplerInterval: "0"`). The `get_*` / REST commands still
+  publish per call (ADR-0037).
+
 ## Analytics reader routes (`apis/openapi-reports.yaml`)
 
 `cmd/wes-reports` serves three routes. They are not in the OLTP spec

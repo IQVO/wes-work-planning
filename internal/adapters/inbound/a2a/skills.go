@@ -132,18 +132,18 @@ func parsePathId(s string) (shared.PathId, error) {
 
 // flowStatus is the composed read skill: backlog telemetry plus the
 // rebalance recommendation for one process path, from this context's own
-// state. Both use cases publish their flow-balancing events on the way
-// (ADR-0037) — unchanged, exactly as the HTTP and MCP surfaces see it.
+// state. It runs only the side-effect-free peek queries (ADR-0055), so it
+// publishes no event and persists nothing (ADR-0056, authority L2).
 func (d Deps) flowStatus(ctx context.Context, rawPathId string) (flowStatus, *problem) {
 	pathId, err := parsePathId(rawPathId)
 	if err != nil {
 		return flowStatus{}, problemInvalidPathId(err)
 	}
-	snapshot, err := d.SampleBacklog.Execute(ctx, usecases.SampleBacklogRequest{PathId: pathId})
+	snapshot, err := d.PeekBacklogTelemetry.Execute(ctx, usecases.PeekBacklogTelemetryRequest{PathId: pathId})
 	if err != nil {
 		return flowStatus{}, problemFromUseCase(err)
 	}
-	rec, err := d.RebalanceDecision.Execute(ctx, usecases.RebalanceDecisionRequest{PathId: pathId})
+	rec, err := d.PeekRebalanceRecommendation.Execute(ctx, usecases.PeekRebalanceRecommendationRequest{PathId: pathId})
 	if err != nil {
 		return flowStatus{}, problemFromUseCase(err)
 	}

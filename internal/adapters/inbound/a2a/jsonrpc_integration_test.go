@@ -179,10 +179,8 @@ func newA2AHarness(t *testing.T) *a2aHarness {
 	}
 
 	deps := a2aadapter.Deps{
-		SampleBacklog: usecases.NewSampleBacklog(
-			postgres.NewWorkPoolRepo(pool), publisher, clock).WithUnitOfWork(uow),
-		RebalanceDecision: usecases.NewRebalanceDecision(
-			postgres.NewWorkPoolRepo(pool), publisher, clock).WithUnitOfWork(uow),
+		PeekBacklogTelemetry:        usecases.NewPeekBacklogTelemetry(postgres.NewWorkPoolRepo(pool)),
+		PeekRebalanceRecommendation: usecases.NewPeekRebalanceRecommendation(postgres.NewWorkPoolRepo(pool)),
 		ReleaseNextWork: usecases.NewReleaseNextWork(
 			postgres.NewWorkPoolRepo(pool), postgres.NewWorkUnitRepo(pool),
 			publisher, clock).WithUnitOfWork(uow),

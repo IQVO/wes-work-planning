@@ -198,7 +198,8 @@ HTTP: the Agent Card at `/.well-known/agent-card.json`, the protocol endpoint
 at `/` and `/a2a` (the fleet's `<CTX>_A2A_ENDPOINT` convention is
 `http://<release>-a2a.<ns>.svc.cluster.local:8093/a2a`), and `GET /healthz`
 for the probes. Two curated, goal-shaped skills — `flow_status` (backlog
-telemetry + rebalance recommendation in one answer) and `release_next_work`
+telemetry + rebalance recommendation in one answer; a read, authority L2,
+that publishes no event — ADR-0056) and `release_next_work`
 (the single state-changing delegation; `WorkReleased` still travels through
 the transactional outbox to Kafka). Skills answer from this context's own
 state; A2A is a delegation channel, never a data-sync channel — facts between

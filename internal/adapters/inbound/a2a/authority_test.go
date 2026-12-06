@@ -58,14 +58,15 @@ func hasTag(tags []string, want string) bool {
 // TestEveryAgentToolDeclaresAuthority (A2A half; the MCP half lives in the
 // mcp package under the same name) asserts every skill on the Agent Card
 // declares exactly one valid authority level, the one ADR-0054 assigns.
-// flow_status runs the event-publishing SampleBacklog and RebalanceDecision
-// (ADR-0037), so it is a write skill at L3, like release_next_work.
+// flow_status runs only the side-effect-free PeekBacklogTelemetry and
+// PeekRebalanceRecommendation queries and answers a recommendation, so it is
+// a read skill at L2 (ADR-0056); release_next_work releases work: write, L3.
 func TestEveryAgentToolDeclaresAuthority(t *testing.T) {
 	card := Card(Config{AgentURL: "http://wes-work-planning-a2a:8093/", Version: "1.0.0"})
 	if len(card.Skills) == 0 {
 		t.Fatal("card has no skills; the sensor is looking at nothing")
 	}
-	want := map[string]string{skillFlowStatus: "L3", skillReleaseNextWork: "L3"}
+	want := map[string]string{skillFlowStatus: "L2", skillReleaseNextWork: "L3"}
 	if len(card.Skills) != len(want) {
 		t.Errorf("card has %d skills, the authority table lists %d", len(card.Skills), len(want))
 	}

@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/claudioed/wes-work-planning/internal/application/ports"
-	"github.com/claudioed/wes-work-planning/internal/domain/release"
 	"github.com/claudioed/wes-work-planning/internal/domain/shared"
 )
 
@@ -74,18 +73,9 @@ func (uc *SampleBacklog) Execute(ctx context.Context, req SampleBacklogRequest) 
 		return BacklogSnapshot{}, err
 	}
 
-	modeName := "ReleaseFed"
-	if pool.Mode() == release.FlowFed {
-		modeName = "FlowFed"
-	}
-
-	snapshot := BacklogSnapshot{
-		PathId:             req.PathId,
-		BacklogDepth:       pool.BacklogDepth(),
-		WIP:                pool.WIP(),
-		Mode:               modeName,
-		OverAlarmThreshold: pool.IsOverAlarmThreshold(),
-	}
+	// The read model is the same pure projection PeekBacklogTelemetry
+	// answers (ADR-0055); only the events below make this a command.
+	snapshot := backlogSnapshotOf(req.PathId, pool)
 
 	var events []shared.DomainEvent
 	if snapshot.OverAlarmThreshold {

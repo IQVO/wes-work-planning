@@ -132,6 +132,9 @@ func (d Deps) registerTools(server *mcp.Server) {
 		Meta:        authorityMeta(authorityL3),
 	}, d.getRebalanceRecommendation)
 
+	// The side-effect-free query halves of the two tools above (ADR-0055).
+	d.registerQueryTools(server)
+
 	// Write tool: releases the next priority-ordered unit into a pool.
 	// Annotated destructive (non-read-only, non-idempotent — each call
 	// admits a different unit) so a host can see it changes state before

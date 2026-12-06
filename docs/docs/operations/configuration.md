@@ -99,6 +99,19 @@ runs in every process, because `DATABASE_URL` is mandatory.
 | `IDEMPOTENCY_KEY_TTL` | `24h` | no | Age after which `idempotency_keys` rows are deleted. An explicit `0` (or `0s`) **disables** this sweep; malformed or negative falls back to `24h`. | `cmd/wes/housekeeper.go:24` |
 | `OUTBOX_RETENTION` | `168h` (7 days) | no | Age, measured from `published_at`, after which **published** `outbox_events` rows are deleted. Unpublished rows are never deleted. `0` disables; malformed or negative falls back to `168h`. | `cmd/wes/housekeeper.go:25` |
 
+### Owner-side flow sampler
+
+The flow sampler ([ADR-0057](../adr/0057-owner-side-flow-sampler.md)) runs in
+every `cmd/wes` replica. It samples every pooled path of an active family and
+raises `BacklogThresholdBreached`, `PathThrottled` and
+`LaborReassignmentFlagged` itself, edge-triggered. Replicas never double-emit.
+The chart renders both variables into the api ConfigMap.
+
+| Variable | Default | Required | Meaning | Read in |
+|---|---|---|---|---|
+| `FLOW_SAMPLER_INTERVAL` | `30s` | no | Time between sampling passes (the first runs at startup). An explicit `0` turns the sampler **off**, and the events then come only from callers of the `get_*` / REST commands. Malformed or negative falls back to `30s`. Chart: `config.flowSamplerInterval`. | `cmd/wes/flowsampler.go` |
+| `FLOW_SAMPLER_REASSERT_INTERVAL` | `15m` | no | Raise a signal that is **still** active again after this long since its last raise. `0` = rising edge only. Malformed or negative falls back to `15m`. Chart: `config.flowSamplerReassertInterval`. | `cmd/wes/flowsampler.go` |
+
 ### HTTP edge and telemetry
 
 | Variable | Default | Required | Meaning | Read in |

@@ -13,14 +13,15 @@ import (
 const balanceFlowSOP = `You are balancing flow for a WES process path (Drum-Buffer-Rope, with CPT as the drum). Use only the MCP tools; never assume pool state.
 
 Procedure:
-1. Call get_backlog_telemetry(pathId) to read the live read model: backlogDepth (pending work), wip (released/outstanding work), mode (ReleaseFed or FlowFed), and overAlarmThreshold.
-2. Call get_rebalance_recommendation(pathId) for the flow-balancing action. It returns one of:
+1. Call peek_backlog_telemetry(pathId) to read the live read model: backlogDepth (pending work), wip (released/outstanding work), mode (ReleaseFed or FlowFed), and overAlarmThreshold. It publishes nothing.
+2. Call peek_rebalance_recommendation(pathId) for the flow-balancing proposal (it publishes nothing). It returns one of:
    - NoActionNeeded: backlog is within tolerance. Do nothing.
    - ThrottleUpstream: a flow-fed path is over its alarm threshold. Slow admission UPSTREAM of this path; do not release more into it.
    - ReassignLabor: a release-fed path is saturated at its WIP limit with work still backlogged. Flag headcount reassignment; releasing more will be rejected by the WIP invariant.
 3. Release work only when it will actually help: on a healthy or under-fed path with backlog waiting, call release_next_work(pathId) to admit the next priority-ordered (earliest-CPT) unit. Re-read telemetry after releasing to confirm the effect.
 
 Interpretation:
+- peek_* tools are side-effect free (ADR-0055). get_backlog_telemetry and get_rebalance_recommendation return the same answers but PUBLISH BacklogThresholdBreached / PathThrottled / LaborReassignmentFlagged events that other services act on: call them only when you are accountable for raising that signal, never just to look.
 - A deep backlog with low WIP on a release-fed path means work is waiting to be admitted — release is appropriate (until the WIP limit).
 - overAlarmThreshold on a flow-fed path is a signal to throttle the source, NOT to release more here (you do not control a flow-fed path's admission volume).
 - A ReassignLabor recommendation is a people problem, not a release problem: releasing more is a no-op at best and rejected at worst.

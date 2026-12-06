@@ -44,11 +44,15 @@ func authorityViolation(tool *sdk.Tool) string {
 	return ""
 }
 
-// wantAuthority is the per-tool level table of ADR-0054. The two telemetry
-// tools publish events (ADR-0037), so they are L3, not L1/L2.
+// wantAuthority is the per-tool level table of ADR-0054 and ADR-0055. The
+// two get_* telemetry tools publish events (ADR-0037), so they are L3; their
+// peek_* query halves publish nothing: the telemetry read is L1 and the
+// computed rebalance proposal is L2 (ADR-0055).
 var wantAuthority = map[string]string{
 	"get_backlog_telemetry":         "L3",
 	"get_rebalance_recommendation":  "L3",
+	"peek_backlog_telemetry":        "L1",
+	"peek_rebalance_recommendation": "L2",
 	"release_next_work":             "L3",
 	"get_release_throughput_report": "L1",
 }

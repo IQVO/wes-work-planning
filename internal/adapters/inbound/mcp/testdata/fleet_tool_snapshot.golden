@@ -28,6 +28,8 @@ process-path-management	list_process_paths
 wes-work-planning	get_backlog_telemetry
 wes-work-planning	get_rebalance_recommendation
 wes-work-planning	get_release_throughput_report
+wes-work-planning	peek_backlog_telemetry
+wes-work-planning	peek_rebalance_recommendation
 wes-work-planning	release_next_work
 workforce-management	assign_labor
 workforce-management	get_staffing_gap

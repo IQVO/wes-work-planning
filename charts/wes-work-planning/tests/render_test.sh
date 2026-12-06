@@ -63,6 +63,15 @@ grep -q 'RELOCATION_CPT_HORIZON: "24h"' <<<"$configmap" || fail "RELOCATION_CPT_
 horizon="$(render --set config.relocationCptHorizon=6h --show-only templates/configmap.yaml)"
 grep -q 'RELOCATION_CPT_HORIZON: "6h"' <<<"$horizon" || fail "config.relocationCptHorizon is not rendered into the ConfigMap"
 
+# ADR-0057: the owner-side flow sampler's cadence reaches cmd/wes through the
+# same ConfigMap, defaulting to the binary's own defaults (30s, 15m); "0" is
+# meaningful for both (sampler off / rising edge only) and must render as is.
+grep -q 'FLOW_SAMPLER_INTERVAL: "30s"' <<<"$configmap" || fail "FLOW_SAMPLER_INTERVAL must default to 30s (ADR-0057)"
+grep -q 'FLOW_SAMPLER_REASSERT_INTERVAL: "15m"' <<<"$configmap" || fail "FLOW_SAMPLER_REASSERT_INTERVAL must default to 15m (ADR-0057)"
+sampler="$(render --set-string config.flowSamplerInterval=0 --set config.flowSamplerReassertInterval=1h --show-only templates/configmap.yaml)"
+grep -q 'FLOW_SAMPLER_INTERVAL: "0"' <<<"$sampler" || fail "config.flowSamplerInterval is not rendered into the ConfigMap"
+grep -q 'FLOW_SAMPLER_REASSERT_INTERVAL: "1h"' <<<"$sampler" || fail "config.flowSamplerReassertInterval is not rendered into the ConfigMap"
+
 # The other workloads read their own explicit env and must NOT inherit the
 # api's HTTP_ADDR (reports would bind :8080) or anything else from it.
 for template in reports-deployment.yaml projector-deployment.yaml mcp-deployment.yaml a2a-deployment.yaml; do

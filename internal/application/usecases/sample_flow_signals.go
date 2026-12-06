@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/claudioed/wes-work-planning/internal/application/ports"
@@ -23,7 +24,7 @@ type FlowSamplePass struct {
 	// Sampled paths were observed and their latches saved.
 	Sampled int
 	// Skipped paths were held by another replica, sampled too recently, or
-	// have no pool yet.
+	// belong to a path family the catalogue no longer recognises.
 	Skipped int
 	// Failed paths returned an error; they are retried on the next tick.
 	Failed int
@@ -44,7 +45,8 @@ type FlowSamplePass struct {
 // a latch only moves when its events commit, so replicas never double-emit
 // and a failed publish is retried rather than lost.
 type SampleFlowSignals struct {
-	paths     ports.ActivePaths
+	paths     ports.WorkPoolPaths
+	catalogue ports.PathCatalogue
 	pools     ports.WorkPoolRepo
 	latches   ports.FlowSignalLatchRepo
 	publisher ports.EventPublisher
@@ -54,10 +56,13 @@ type SampleFlowSignals struct {
 	metrics   ports.FlowSamplerMetrics
 }
 
-func NewSampleFlowSignals(paths ports.ActivePaths, pools ports.WorkPoolRepo, latches ports.FlowSignalLatchRepo,
-	publisher ports.EventPublisher, clock ports.Clock, policy flowsignal.Policy,
+// NewSampleFlowSignals samples every path in paths (the paths that have a
+// pool) whose family catalogue recognises.
+func NewSampleFlowSignals(paths ports.WorkPoolPaths, catalogue ports.PathCatalogue, pools ports.WorkPoolRepo,
+	latches ports.FlowSignalLatchRepo, publisher ports.EventPublisher, clock ports.Clock, policy flowsignal.Policy,
 ) *SampleFlowSignals {
-	return &SampleFlowSignals{paths: paths, pools: pools, latches: latches, publisher: publisher, clock: clock, policy: policy}
+	return &SampleFlowSignals{paths: paths, catalogue: catalogue, pools: pools, latches: latches,
+		publisher: publisher, clock: clock, policy: policy}
 }
 
 // WithUnitOfWork runs each path's sample in one atomic scope (ADR-0014). The
@@ -73,23 +78,32 @@ func (uc *SampleFlowSignals) WithMetrics(m ports.FlowSamplerMetrics) *SampleFlow
 	return uc
 }
 
-// Execute runs one pass over the active paths, in id order. A failing path
-// does not stop the others; their errors are joined. A cancelled ctx stops
-// the pass before the next path (graceful shutdown).
+// Execute runs one pass over the pooled paths, in id order. A path whose
+// family the catalogue no longer recognises (deactivated) is skipped. A
+// failing path does not stop the others; their errors are joined. A
+// cancelled ctx stops the pass before the next path (graceful shutdown).
 func (uc *SampleFlowSignals) Execute(ctx context.Context) (FlowSamplePass, error) {
-	ids := slices.Clone(uc.paths.Ids())
-	slices.Sort(ids)
+	ids, err := uc.paths.PathIds(ctx)
+	if err != nil {
+		return FlowSamplePass{}, fmt.Errorf("list pooled paths: %w", err)
+	}
+	ids = slices.Clone(ids)
+	slices.SortFunc(ids, func(a, b shared.PathId) int { return strings.Compare(a.String(), b.String()) })
 	var pass FlowSamplePass
 	var errs []error
-	for _, raw := range ids {
+	for _, pathId := range ids {
 		if err := ctx.Err(); err != nil {
 			return pass, errors.Join(append(errs, err)...)
 		}
-		events, sampled, err := uc.samplePath(ctx, raw)
+		if _, err := uc.catalogue.Lookup(pathId.String()); err != nil {
+			pass.Skipped++
+			continue
+		}
+		events, sampled, err := uc.samplePath(ctx, pathId)
 		if err != nil {
 			pass.Failed++
-			errs = append(errs, fmt.Errorf("sample path %q: %w", sanitizeLog(raw), err))
-			uc.pathFailed(ctx, raw)
+			errs = append(errs, fmt.Errorf("sample path %q: %w", sanitizeLog(pathId.String()), err))
+			uc.pathFailed(ctx, pathId.String())
 			continue
 		}
 		if !sampled {
@@ -107,16 +121,12 @@ func (uc *SampleFlowSignals) Execute(ctx context.Context) (FlowSamplePass, error
 // pass's cancellation so a shutdown lets it finish (bounded by
 // FlowSamplePathTimeout). It returns the committed events and whether the
 // path was sampled at all.
-func (uc *SampleFlowSignals) samplePath(parent context.Context, raw string) ([]shared.DomainEvent, bool, error) {
-	pathId, err := shared.NewPathId(raw)
-	if err != nil {
-		return nil, false, err
-	}
+func (uc *SampleFlowSignals) samplePath(parent context.Context, pathId shared.PathId) ([]shared.DomainEvent, bool, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), FlowSamplePathTimeout)
 	defer cancel()
 	var events []shared.DomainEvent
 	sampled := false
-	err = atomically(ctx, uc.uow, func(ctx context.Context) error {
+	err := atomically(ctx, uc.uow, func(ctx context.Context) error {
 		latches, claimed, err := uc.latches.ClaimForSampling(ctx, pathId)
 		if err != nil || !claimed {
 			return err

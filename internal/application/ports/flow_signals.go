@@ -7,11 +7,12 @@ import (
 	"github.com/claudioed/wes-work-planning/internal/domain/shared"
 )
 
-// ActivePaths lists the canonical ids of the process paths that are active
-// in the catalogue right now. Both catalogue adapters (the boot-time file
-// and the Kafka-sourced copy) already satisfy it.
-type ActivePaths interface {
-	Ids() []string
+// WorkPoolPaths lists the path ids that have a work pool. The owner-side
+// sampler (ADR-0057) samples each of them whose path family the catalogue
+// still recognises (ports.PathCatalogue.Lookup): pools are keyed by path
+// INSTANCE ids such as "pick-zone-a", the catalogue by family.
+type WorkPoolPaths interface {
+	PathIds(ctx context.Context) ([]shared.PathId, error)
 }
 
 // FlowSignalLatchRepo persists the owner-side sampler's per-path latches

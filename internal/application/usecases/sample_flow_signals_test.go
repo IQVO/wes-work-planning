@@ -3,6 +3,8 @@ package usecases_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -10,6 +12,7 @@ import (
 	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/memory"
 	"github.com/claudioed/wes-work-planning/internal/application/usecases"
 	"github.com/claudioed/wes-work-planning/internal/domain/flowsignal"
+	"github.com/claudioed/wes-work-planning/internal/domain/pathcatalog"
 	"github.com/claudioed/wes-work-planning/internal/domain/release"
 	"github.com/claudioed/wes-work-planning/internal/domain/shared"
 )
@@ -29,9 +32,18 @@ func (c *stepClock) advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-type staticPaths []string
+// flowCatalogue recognises the PACK and PICK families only (RELOCATE is
+// deactivated in these tests).
+var flowCatalogue = pathcatalog.New([]pathcatalog.PathDefinition{
+	{Id: "PACK", MatchPrefix: "pack"},
+	{Id: "PICK", MatchPrefix: "pick"},
+})
 
-func (p staticPaths) Ids() []string { return p }
+type failingPaths struct{}
+
+func (failingPaths) PathIds(context.Context) ([]shared.PathId, error) {
+	return nil, errors.New("work_pools unreachable")
+}
 
 type recordingSamplerMetrics struct {
 	raised []string
@@ -58,6 +70,8 @@ type recordingPublisher struct {
 	mu     sync.Mutex
 	events []shared.DomainEvent
 	err    error
+	// failPath, when set, fails only the publishes of that path's events.
+	failPath string
 }
 
 func (p *recordingPublisher) Publish(_ context.Context, events ...shared.DomainEvent) error {
@@ -65,6 +79,9 @@ func (p *recordingPublisher) Publish(_ context.Context, events ...shared.DomainE
 	defer p.mu.Unlock()
 	if p.err != nil {
 		return p.err
+	}
+	if p.failPath != "" && strings.Contains(fmt.Sprintf("%v", events[0]), p.failPath) {
+		return errors.New("outbox insert failed for " + p.failPath)
 	}
 	p.events = append(p.events, events...)
 	return nil
@@ -90,8 +107,8 @@ func newSamplerFixture() samplerFixture {
 	}
 }
 
-func (f samplerFixture) sampler(paths ...string) *usecases.SampleFlowSignals {
-	return usecases.NewSampleFlowSignals(staticPaths(paths), f.pools, f.latches, f.publisher, f.clock,
+func (f samplerFixture) sampler() *usecases.SampleFlowSignals {
+	return usecases.NewSampleFlowSignals(f.pools, flowCatalogue, f.pools, f.latches, f.publisher, f.clock,
 		flowsignal.NewPolicy(30*time.Second, 0)).WithMetrics(f.metrics)
 }
 
@@ -140,7 +157,7 @@ func TestSampleFlowSignals_RaisesAlarmsWithNoExternalCaller(t *testing.T) {
 	f.seedPool(t, "pick-b", release.ReleaseFed, 1, 10, 3, 1)  // WIP limit reached with backlog
 	f.seedPool(t, "pick-c", release.ReleaseFed, 10, 10, 1, 0) // healthy
 
-	pass, err := f.sampler("pack-a", "pick-b", "pick-c").Execute(context.Background())
+	pass, err := f.sampler().Execute(context.Background())
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -159,7 +176,7 @@ func TestSampleFlowSignals_RaisesAlarmsWithNoExternalCaller(t *testing.T) {
 func TestSampleFlowSignals_SustainedBreachRaisesOnce_ClearRearms(t *testing.T) {
 	f := newSamplerFixture()
 	f.seedPool(t, "pack-a", release.FlowFed, 0, 1, 3, 0)
-	uc := f.sampler("pack-a")
+	uc := f.sampler()
 	ctx := context.Background()
 
 	for i := 0; i < 5; i++ {
@@ -190,7 +207,7 @@ func TestSampleFlowSignals_SustainedBreachRaisesOnce_ClearRearms(t *testing.T) {
 func TestSampleFlowSignals_ReassertWindowRaisesAgain(t *testing.T) {
 	f := newSamplerFixture()
 	f.seedPool(t, "pick-b", release.ReleaseFed, 1, 10, 3, 1)
-	uc := usecases.NewSampleFlowSignals(staticPaths{"pick-b"}, f.pools, f.latches, f.publisher, f.clock,
+	uc := usecases.NewSampleFlowSignals(f.pools, flowCatalogue, f.pools, f.latches, f.publisher, f.clock,
 		flowsignal.NewPolicy(30*time.Second, 2*time.Minute))
 	ctx := context.Background()
 	for i := 0; i < 5; i++ { // t = 0, 30s, 60s, 90s, 120s
@@ -208,7 +225,7 @@ func TestSampleFlowSignals_ReassertWindowRaisesAgain(t *testing.T) {
 func TestSampleFlowSignals_NotDueIsSkipped(t *testing.T) {
 	f := newSamplerFixture()
 	f.seedPool(t, "pack-a", release.FlowFed, 0, 1, 3, 0)
-	uc := f.sampler("pack-a")
+	uc := f.sampler()
 	if _, err := uc.Execute(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +246,7 @@ func TestSampleFlowSignals_ClaimedElsewhereIsSkipped(t *testing.T) {
 	f.seedPool(t, "pack-a", release.FlowFed, 0, 1, 3, 0)
 	pathId, _ := shared.NewPathId("pack-a")
 	unhold := f.latches.HoldForTest(pathId)
-	pass, err := f.sampler("pack-a").Execute(context.Background())
+	pass, err := f.sampler().Execute(context.Background())
 	unhold()
 	if err != nil {
 		t.Fatal(err)
@@ -239,20 +256,34 @@ func TestSampleFlowSignals_ClaimedElsewhereIsSkipped(t *testing.T) {
 	}
 }
 
-// An active path that has no pool yet has nothing to sample; an invalid id
-// is a per-path failure that does not stop the other paths.
-func TestSampleFlowSignals_NoPoolSkippedInvalidIdFails(t *testing.T) {
+// A pooled path whose family the catalogue no longer recognises is skipped;
+// one failing path does not stop the others.
+func TestSampleFlowSignals_DeactivatedSkipped_FailureIsolated(t *testing.T) {
 	f := newSamplerFixture()
 	f.seedPool(t, "pack-a", release.FlowFed, 0, 1, 3, 0)
-	pass, err := f.sampler("no-pool", "", "pack-a").Execute(context.Background())
-	if err == nil {
-		t.Fatal("an invalid path id must surface as an error")
+	f.seedPool(t, "pick-b", release.ReleaseFed, 1, 10, 3, 1)
+	f.seedPool(t, "relocate-a", release.FlowFed, 0, 1, 3, 0)
+	f.publisher.failPath = "pack-a"
+	pass, err := f.sampler().Execute(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "pack-a") {
+		t.Fatalf("err = %v, want the pack-a failure", err)
 	}
-	if pass != (usecases.FlowSamplePass{Sampled: 1, Skipped: 1, Failed: 1, Raised: 2}) {
+	if pass != (usecases.FlowSamplePass{Sampled: 1, Skipped: 1, Failed: 1, Raised: 1}) {
 		t.Fatalf("pass = %+v", pass)
 	}
-	if !equalStrings(f.metrics.failed, []string{""}) {
+	if got := f.publisher.names(); !equalStrings(got, []string{"LaborReassignmentFlagged"}) {
+		t.Fatalf("published %v, want pick-b's alarm only", got)
+	}
+	if !equalStrings(f.metrics.failed, []string{"pack-a"}) {
 		t.Fatalf("failed metrics = %v", f.metrics.failed)
+	}
+}
+
+func TestSampleFlowSignals_ListingFailureFailsThePass(t *testing.T) {
+	f := newSamplerFixture()
+	uc := usecases.NewSampleFlowSignals(failingPaths{}, flowCatalogue, f.pools, f.latches, f.publisher, f.clock, flowsignal.NewPolicy(time.Second, 0))
+	if _, err := uc.Execute(context.Background()); err == nil {
+		t.Fatal("a listing failure must fail the pass")
 	}
 }
 
@@ -262,7 +293,7 @@ func TestSampleFlowSignals_PublishFailureKeepsLatchArmed(t *testing.T) {
 	f := newSamplerFixture()
 	f.seedPool(t, "pack-a", release.FlowFed, 0, 1, 3, 0)
 	f.publisher.err = errors.New("outbox down")
-	uc := f.sampler("pack-a")
+	uc := f.sampler()
 	pass, err := uc.Execute(context.Background())
 	if err == nil || pass.Failed != 1 || pass.Raised != 0 {
 		t.Fatalf("pass = %+v, err = %v; want one failure", pass, err)
@@ -283,7 +314,7 @@ func TestSampleFlowSignals_CancelledContextStopsBetweenPaths(t *testing.T) {
 	f.seedPool(t, "pack-a", release.FlowFed, 0, 1, 3, 0)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	pass, err := f.sampler("pack-a").Execute(ctx)
+	pass, err := f.sampler().Execute(ctx)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}

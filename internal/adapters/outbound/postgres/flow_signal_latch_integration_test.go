@@ -15,6 +15,7 @@ import (
 	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/postgres"
 	"github.com/claudioed/wes-work-planning/internal/application/usecases"
 	"github.com/claudioed/wes-work-planning/internal/domain/flowsignal"
+	"github.com/claudioed/wes-work-planning/internal/domain/pathcatalog"
 	"github.com/claudioed/wes-work-planning/internal/domain/release"
 	"github.com/claudioed/wes-work-planning/internal/domain/shared"
 )
@@ -36,9 +37,10 @@ func (c *sharedClock) advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-type activePaths []string
-
-func (p activePaths) Ids() []string { return p }
+var flowFamilies = pathcatalog.New([]pathcatalog.PathDefinition{
+	{Id: "PACK", MatchPrefix: "pack"},
+	{Id: "PICK", MatchPrefix: "pick"},
+})
 
 // concurrentIDs is an IDGenerator safe for concurrent replicas.
 func concurrentIDs() outboundkafka.IDGenerator {
@@ -61,7 +63,7 @@ func seedFlowPool(t *testing.T, pool *pgxpool.Pool, raw string, mode release.Fee
 }
 
 // replica wires the sampler exactly like cmd/wes over its OWN pgx pool.
-func replica(t *testing.T, dsn string, clock *sharedClock, paths ...string) *usecases.SampleFlowSignals {
+func replica(t *testing.T, dsn string, clock *sharedClock) *usecases.SampleFlowSignals {
 	t.Helper()
 	pool, err := postgres.Connect(context.Background(), dsn)
 	if err != nil {
@@ -71,7 +73,8 @@ func replica(t *testing.T, dsn string, clock *sharedClock, paths ...string) *use
 	ids := concurrentIDs()
 	integration := outboundkafka.NewPublisherWithWriter(noopWriter{}, postgres.NewWorkUnitRepo(pool), nil, ids)
 	analytics := outboundkafka.NewAnalyticsPublisherWithWriter(noopWriter{}, ids).WithWorkUnits(postgres.NewWorkUnitRepo(pool))
-	return usecases.NewSampleFlowSignals(activePaths(paths), postgres.NewWorkPoolRepo(pool), postgres.NewFlowSignalLatchRepo(pool),
+	pools := postgres.NewWorkPoolRepo(pool)
+	return usecases.NewSampleFlowSignals(pools, flowFamilies, pools, postgres.NewFlowSignalLatchRepo(pool),
 		postgres.NewOutboxPublisher(pool, integration, analytics), clock, flowsignal.NewPolicy(30*time.Second, 0)).
 		WithUnitOfWork(postgres.NewUnitOfWork(pool))
 }
@@ -149,8 +152,8 @@ func TestSampleFlowSignals_TwoReplicasNeverDoubleEmit(t *testing.T) {
 	seedFlowPool(t, pool, "pack-a", release.FlowFed, 0, 1, 3)
 	seedFlowPool(t, pool, "pick-b", release.ReleaseFed, 0, 10, 2) // WIP limit 0 reached, backlog 2
 	clock := &sharedClock{now: time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)}
-	a := replica(t, dsn, clock, "pack-a", "pick-b")
-	b := replica(t, dsn, clock, "pick-b", "pack-a")
+	a := replica(t, dsn, clock)
+	b := replica(t, dsn, clock)
 	ctx := context.Background()
 
 	for tick := 0; tick < 10; tick++ {

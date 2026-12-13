@@ -87,7 +87,7 @@ REPLENISHMENT_CONSUMER_GROUP=wes-work-planning-replenishment-local \
 go run ./cmd/wes
 ```
 
-If another broker already owns `localhost:9092` (the warehouse kind cluster does),
+If another broker already owns `localhost:9092` (the warehouse k3s cluster does),
 start the compose Kafka on a free port: `KAFKA_HOST_PORT=19092 docker compose up -d`
 and use `KAFKA_BROKERS=localhost:19092`.
 
@@ -638,7 +638,7 @@ rejection is a second, independent safety net, not a substitute for it.
 
 ### Smoke-testing against the shared broker
 
-With the `warehouse` kind cluster running and this service running locally
+With the `warehouse` k3s cluster running and this service running locally
 with `KAFKA_BROKERS=localhost:9092` and a unique `KAFKA_CONSUMER_GROUP` (so it
 does not compete with the deployed pod for the partition):
 
@@ -693,7 +693,7 @@ carrying the active span's `trace_id`/`span_id`.
 A Collector is *expected* at `OTEL_EXPORTER_OTLP_ENDPOINT` but never
 *required*: the OTLP exporters dial lazily, so with nothing listening the
 telemetry is silently dropped and the service starts and serves normally. In
-the `warehouse-infra` kind cluster the Helm chart points this at the
+the `warehouse-infra` k3s cluster the Helm chart points this at the
 in-cluster Collector Service (`charts/wes-work-planning/values.yaml`, the
 `otel` block).
 
@@ -837,7 +837,7 @@ this service's own REST API and is never part of `make check`.
 cd web && npm install && npm run dev     # http://localhost:5183
 ```
 
-**Deployed to the kind cluster**, it is built into a static bundle and served
+**Deployed to the k3s cluster**, it is built into a static bundle and served
 by its own `nginx-unprivileged` pod:
 
 ```bash

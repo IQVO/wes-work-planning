@@ -236,7 +236,7 @@ address. `charts/wes-work-planning/tests/render_test.sh` (CI job
 | `analytics.database.*` (secret keys `ANALYTICS_DATABASE_URL`, `ANALYTICS_READER_DATABASE_URL`) | `ANALYTICS_DATABASE_URL` | projector (writer key), reports (reader key) |
 | `extraEnv` | everything else (`PATH_CATALOGUE_SOURCE`, `OUTBOX_RELAY_INTERVAL`, housekeeping, `CORS_ALLOWED_ORIGINS`) | api |
 
-In the kind cluster, warehouse-infra's `terraform/locals.tf` adds
+In the k3s cluster, warehouse-infra's `terraform/locals.tf` adds
 `PRODUCT_CLASSIFICATION_MODE=kafka` and
 `PRODUCT_CLASSIFICATION_CONSUMER_GROUP=wes-work-planning-product-classification`
 to the api container, and `PRODUCT_CLASSIFICATION_MODE=kafka` to the MCP

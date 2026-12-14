@@ -22,7 +22,7 @@ Every signal carries the resource attributes `service.name`
 `deployment.environment.name` (`ENVIRONMENT`). Propagation is W3C
 `traceparent` plus `baggage`, over HTTP and across Kafka headers.
 
-In the kind cluster the Collector's Prometheus exporter turns instrument
+In the k3s cluster the Collector's Prometheus exporter turns instrument
 names into series names (dots become underscores, plus unit and `_total`
 suffixes — for example `wes.work_units.released` is queried as
 `wes_work_units_released_total`).

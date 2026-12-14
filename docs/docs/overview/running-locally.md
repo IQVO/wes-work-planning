@@ -76,7 +76,7 @@ Kafka broker answers a metadata request; `GET /healthz` is liveness only.
 If the outbox relay or a consumer dies on its own, the process exits non-zero.
 Stop the stack with `docker compose down -v`.
 
-The warehouse kind cluster maps its own Kafka to `localhost:9092`. If that is
+The warehouse k3s cluster maps its own Kafka to `localhost:9092`. If that is
 running, start the compose Kafka on another port and point `KAFKA_BROKERS` at it:
 `KAFKA_HOST_PORT=19092 docker compose up -d --wait`, then
 `KAFKA_BROKERS=localhost:19092`.
@@ -137,7 +137,7 @@ Every endpoint, with full schemas and status codes, is in the
 ## Pointing at another broker
 
 `KAFKA_BROKERS` can name any real broker, for example the shared one in the
-`warehouse` kind cluster at `localhost:9092`. A shared broker keeps consumer-group
+`warehouse` k3s cluster at `localhost:9092`. A shared broker keeps consumer-group
 offsets, so use unique `*_CONSUMER_GROUP` values for a local run, or the
 deployed pod keeps the partition and your process consumes nothing.
 

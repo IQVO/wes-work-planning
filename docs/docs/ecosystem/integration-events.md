@@ -9,7 +9,7 @@ description: Every Kafka topic this service publishes to and consumes from, with
 # Integration events
 
 Every `warehouse-systems` service shares **one Kafka broker** — the
-in-cluster Kafka release in the `warehouse` kind cluster, reachable from the
+in-cluster Kafka release in the `warehouse` k3s cluster, reachable from the
 host at `localhost:9092`. This service does not run its own; its
 `docker-compose.yml` runs Postgres only.
 

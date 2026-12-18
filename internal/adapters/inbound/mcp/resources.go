@@ -64,7 +64,9 @@ func (d Deps) registerResources(server *mcp.Server) {
 // telemetry://{pathId}/backlog URI. The URI is client-supplied, so a
 // malformed one is rejected rather than mis-parsed.
 func parseBacklogURI(uri string) (string, error) {
-	if !strings.HasPrefix(uri, backlogURIPrefix) || !strings.HasSuffix(uri, backlogURISuffix) {
+	// The length guard keeps the prefix and suffix from overlapping on the
+	// shared "/": "telemetry://backlog" carries no {pathId} segment.
+	if len(uri) < len(backlogURIPrefix)+len(backlogURISuffix) || !strings.HasPrefix(uri, backlogURIPrefix) || !strings.HasSuffix(uri, backlogURISuffix) {
 		return "", fmt.Errorf("unrecognised resource uri %q: want telemetry://{pathId}/backlog", uri)
 	}
 	inner := strings.TrimSuffix(strings.TrimPrefix(uri, backlogURIPrefix), backlogURISuffix)

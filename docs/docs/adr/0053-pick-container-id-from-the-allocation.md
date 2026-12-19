@@ -13,9 +13,9 @@ Date: 2026-12-04
 
 ## Status
 
-Proposed. Extends [ADR 0048](./0048-site-and-forward-pick-face-on-released-work.md) (its
+Accepted. Extends [ADR 0048](./0048-site-and-forward-pick-face-on-released-work.md) (its
 "Phase 2": propagate the reserved bin). Part of wave W0.3a of the network-and-WCS campaign;
-follows order-management ADR 0058.
+follows order-management ADR 0058. Implemented on `develop` (status updated 2026-12-18 from Proposed; see commit 972d218).
 
 ## Context
 

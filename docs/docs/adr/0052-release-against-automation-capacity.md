@@ -13,9 +13,9 @@ Date: 2026-12-04
 
 ## Status
 
-Proposed (2026-12-04; Accepted when the last of its three PRs merges). Amends [ADR 0050](./0050-every-problem-type-has-a-replay-class.md)
+Accepted (2026-12-04; its three PRs have merged). Amends [ADR 0050](./0050-every-problem-type-has-a-replay-class.md)
 (two new problem types) and relies on [ADR 0028](./0028-processed-event-mark-atomic-with-handling.md)-style
-processed-event claims. Part of wave W0.4 of the network-and-WCS campaign.
+processed-event claims. Part of wave W0.4 of the network-and-WCS campaign. Implemented on `develop` (status updated 2026-12-18 from Proposed; see commit 262abb9).
 
 ## Context
 

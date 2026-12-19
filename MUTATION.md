@@ -3,6 +3,45 @@
 Tool: [gremlins](https://github.com/go-gremlins/gremlins) v0.6.0, scoped to
 `internal/domain/...` only, per QUALITY.md Stage 4.
 
+## Mutation on every PR (model-based wave, 2026-12-19)
+
+The `mutation-fast` CI job runs `make mutation`, which loops `gremlins unleash`
+over every class-A (stateful aggregate) domain package — `MUTATION_FAST_PKGS` in
+the Makefile — under `ulimit -v 4000000`, timeout 30 min. Before this wave it
+mutated `./internal/domain/release` only. Thresholds are unchanged (plain
+numbers in `.gremlins.yaml`: efficacy 99, mutant-coverage 99).
+
+Measured locally per package with the repo's `.gremlins.yaml`, a private
+`GOCACHE` and `go clean -testcache` first. "Before" = origin/develop at
+`323c1d3`; "after" = this branch.
+
+| Package | Class | In `mutation-fast` | Before (killed / lived / not covered, efficacy) | After |
+|---|---|---|---|---|
+| `./internal/domain/release` | A | yes (already) | 55 / 0 / 0, 100.00% | 55 / 0 / 0, 100.00% |
+| `./internal/domain/workunit` | A | yes (new) | 77 / 1 / 0, 98.72% — below the gate | 78 / 0 / 0, 100.00% |
+| `./internal/domain/flowsignal` | A | yes (new) | 14 / 0 / 0, 100.00% | 14 / 0 / 0, 100.00% |
+| `./internal/domain/automation` | B | no (nightly) | 16 / 1 / 0, 94.12% — below the gate | 17 / 0 / 0, 100.00% |
+| `./internal/domain/pickload` | B | no (nightly) | 15 / 0 / 0, 100.00% | 15 / 0 / 0, 100.00% |
+| `./internal/domain/productclassificationview` | B | no (nightly) | 9 / 0 / 0, 100.00% | 9 / 0 / 0, 100.00% |
+| `./internal/domain/relocation` | B | no (nightly) | 20 / 0 / 0, 100.00% | 20 / 0 / 0, 100.00% |
+| `./internal/domain/pathcatalog` | B | no (nightly) | 11 / 0 / 0, 100.00% | 11 / 0 / 0, 100.00% |
+| `./internal/domain/shared` | B | no (nightly) | 7 / 0 / 0, 100.00% | 7 / 0 / 0, 100.00% |
+
+Mutant coverage is 100.00% everywhere; no TIMED OUT mutants. The two LIVED
+mutants on develop were weak oracles, killed by tests (no source change):
+
+1. `workunit/pick.go:61:26` CONDITIONALS_BOUNDARY (`len(id) > maxLPNLen` ->
+   `>=`): no test used a 64-character container id. Killed by
+   `TestPickPlanContainerIDProp`, which draws lengths 63/64/65 explicitly.
+2. `automation/capacity.go:129:58` CONDITIONALS_BOUNDARY (`f < 0` -> `f <= 0`):
+   no test parsed `ParseFactor("0")`. Killed by the strengthened
+   `TestParseFactorAndBindingProp` (every finite non-negative decimal, 0
+   included, is accepted).
+
+No equivalent mutants; no package was left out of the loop.
+
+## History (before the model-based wave)
+
 ## Command used
 
 ```sh

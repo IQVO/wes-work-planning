@@ -4,8 +4,13 @@
 #
 # Discovered automatically: gremlins looks for `.gremlins.yaml` at the Go module
 # root. Both CI mutation jobs pick it up:
-#   - `mutation-fast` (every push/PR) -> gremlins unleash ./internal/domain/release
+#   - `mutation-fast` (every push/PR) -> `make mutation`: gremlins unleash on each of
+#     ./internal/domain/release, ./internal/domain/workunit and ./internal/domain/flowsignal
+#     (every class-A aggregate package; list = MUTATION_FAST_PKGS in the Makefile)
 #   - `mutation`      (schedule/dispatch) -> gremlins unleash ./internal/domain
+#
+# Measured 2026-12-19 (gremlins v0.6.0, per package, see MUTATION.md):
+#   release 55/55, workunit 78/78, flowsignal 14/14 killed -> 100.00% / 100.00%
 #
 # Measured on 2026-08-23 with gremlins v0.6.0:
 #   ./internal/domain/release  -> 25 mutants, killed 25 / lived 0, efficacy 100.00%, 1m27s

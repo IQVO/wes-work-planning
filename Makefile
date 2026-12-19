@@ -15,11 +15,13 @@ GOVULNCHECK_INSTALL   := go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
 COVERPKG          := ./internal/domain/...,./internal/application/...
 COVERAGE_THRESHOLD := 90
 
-# Mutation testing — MUTATION_PKG is the fast, blocking subset run by the CI
-# `mutation-fast` job; MUTATION_ALL_PKG is the exhaustive, scheduled `mutation`
-# job. Thresholds/workers/timeout-coefficient live in .gremlins.yaml.
-MUTATION_PKG     := ./internal/domain/release
-MUTATION_ALL_PKG := ./internal/domain
+# Mutation testing — MUTATION_FAST_PKGS is the blocking set run by the CI
+# `mutation-fast` job on every PR: every class-A (stateful aggregate) domain
+# package, one gremlins run each (see PBT.md "Model-based coverage" and
+# MUTATION.md). MUTATION_ALL_PKG is the exhaustive, scheduled `mutation` job.
+# Thresholds/workers/timeout-coefficient live in .gremlins.yaml.
+MUTATION_FAST_PKGS := ./internal/domain/release ./internal/domain/workunit ./internal/domain/flowsignal
+MUTATION_ALL_PKG   := ./internal/domain
 
 .DEFAULT_GOAL := help
 
@@ -43,7 +45,7 @@ help: ## Print the available targets
 	@echo "                needs st: pip install 'schemathesis==4.28.0')"
 	@echo "  arch-test    go test ./internal/architecture/... -v (hexagonal fitness tests)"
 	@echo "  chart-test   Helm chart render + Service selector tests (helm + PyYAML)"
-	@echo "  mutation     gremlins on $(MUTATION_PKG) — the fast blocking subset CI runs"
+	@echo "  mutation     gremlins on each of $(MUTATION_FAST_PKGS) — the blocking set CI runs"
 	@echo "  mutation-all gremlins on $(MUTATION_ALL_PKG) — the exhaustive scheduled run (slow)"
 	@echo "  vuln         govulncheck ./... (supply-chain / CVE sensor)"
 	@echo "  prop           property tests (rapid) at 1000 checks per property"
@@ -119,13 +121,16 @@ chart-test: ## Helm chart render + selector tests
 	bash charts/wes-work-planning/tests/render_test.sh
 	python3 charts/wes-work-planning/tests/test_service_selectors.py
 
-mutation: ## Fast blocking mutation subset (same as the CI mutation-fast job)
+mutation: ## Blocking mutation set, one gremlins run per class-A package (same as the CI mutation-fast job)
 	@if ! command -v gremlins >/dev/null 2>&1; then \
 		echo "gremlins is not installed. install the version CI pins with:"; \
 		echo "  $(GREMLINS_INSTALL)"; \
 		exit 1; \
 	fi
-	gremlins unleash $(MUTATION_PKG)
+	@for p in $(MUTATION_FAST_PKGS); do \
+		echo "== gremlins unleash $$p"; \
+		gremlins unleash "$$p" || exit 1; \
+	done
 
 mutation-all: ## Exhaustive mutation run over the whole domain (slow; scheduled in CI)
 	@if ! command -v gremlins >/dev/null 2>&1; then \

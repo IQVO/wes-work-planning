@@ -3,6 +3,7 @@ package automation
 import (
 	"errors"
 	"math"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -112,10 +113,16 @@ func TestParseModeProp(t *testing.T) {
 	})
 }
 
-// TestParseFactorAndBindingProp: ParseFactor never returns a negative, NaN or infinite value;
+// TestParseFactorAndBindingProp: ParseFactor never returns a negative, NaN or infinite value,
+// and accepts every finite non-negative decimal (0 included: the saturation rule off);
 // NewBinding accepts exactly a known kind with a non-blank id.
 func TestParseFactorAndBindingProp(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
+		n := rapid.SampledFrom([]float64{0, 0.5, 1, 2.5, 1e6}).Draw(t, "factor")
+		pad := rapid.SampledFrom([]string{"", " "}).Draw(t, "pad")
+		if f, err := ParseFactor(pad + strconv.FormatFloat(n, 'f', -1, 64) + pad); err != nil || f != n {
+			t.Fatalf("ParseFactor(%v) = %v, %v", n, f, err)
+		}
 		s := drawParserInput(t)
 		f, ferr := ParseFactor(s)
 		if ferr != nil {

@@ -2,6 +2,7 @@ package workunit
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -17,10 +18,14 @@ var propNow = time.Date(2026, 10, 8, 8, 0, 0, 0, time.UTC)
 // matrix: the exact error for each (state, command), a refused command changing nothing, and the
 // timestamps set once, by the transition that earned them.
 type unitHarness struct {
-	unit  *WorkUnit
-	state State
-	times map[State]time.Time
-	tick  int
+	unit      *WorkUnit
+	state     State
+	times     map[State]time.Time
+	tick      int
+	blockedBy string
+	sku       string
+	lineNo    int
+	siteId    string
 }
 
 func (h *unitHarness) at() time.Time {
@@ -28,57 +33,45 @@ func (h *unitHarness) at() time.Time {
 	return propNow.Add(time.Duration(h.tick) * time.Minute)
 }
 
-func (h *unitHarness) release(t *rapid.T) {
+// lifecycleModel is the transition table the aggregate must follow: for each state and
+// command, the documented refusal, or nil and the state the command leads to.
+var lifecycleModel = map[State]map[string]struct {
+	err  error
+	next State
+}{
+	Pending:   {"Release": {nil, Released}, "Complete": {ErrNotReleased, Pending}, "Cancel": {nil, Cancelled}},
+	Released:  {"Release": {ErrAlreadyReleased, Released}, "Complete": {nil, Completed}, "Cancel": {ErrAlreadyReleased, Released}},
+	Completed: {"Release": {ErrAlreadyReleased, Completed}, "Complete": {ErrAlreadyCompleted, Completed}, "Cancel": {ErrAlreadyReleased, Completed}},
+	Cancelled: {"Release": {ErrCancelled, Cancelled}, "Complete": {ErrCancelled, Cancelled}, "Cancel": {ErrCancelled, Cancelled}},
+}
+
+// transitions are the three lifecycle commands of a WorkUnit.
+var transitions = map[string]func(*WorkUnit, time.Time) error{
+	"Release":  (*WorkUnit).Release,
+	"Complete": (*WorkUnit).Complete,
+	"Cancel":   (*WorkUnit).Cancel,
+}
+
+func (h *unitHarness) fire(t *rapid.T, cmd string) {
 	at := h.at()
-	var want error
-	switch h.state {
-	case Cancelled:
-		want = ErrCancelled
-	case Pending:
-		h.state, h.times[Released] = Released, at
-	default:
-		want = ErrAlreadyReleased
+	want := lifecycleModel[h.state][cmd]
+	if err := transitions[cmd](h.unit, at); !errors.Is(err, want.err) || (want.err == nil && err != nil) {
+		t.Fatalf("%s in %v: got %v, want %v", cmd, h.state, err, want.err)
 	}
-	if err := h.unit.Release(at); !errors.Is(err, want) {
-		t.Fatalf("Release in %v: got %v, want %v", h.state, err, want)
+	if want.err == nil {
+		h.state, h.times[want.next] = want.next, at
 	}
 }
 
-func (h *unitHarness) complete(t *rapid.T) {
-	at := h.at()
-	var want error
-	switch h.state {
-	case Completed:
-		want = ErrAlreadyCompleted
-	case Cancelled:
-		want = ErrCancelled
-	case Pending:
-		want = ErrNotReleased
-	default:
-		h.state, h.times[Completed] = Completed, at
-	}
-	if err := h.unit.Complete(at); !errors.Is(err, want) {
-		t.Fatalf("Complete in %v: got %v, want %v", h.state, err, want)
-	}
-}
+func (h *unitHarness) release(t *rapid.T)  { h.fire(t, "Release") }
+func (h *unitHarness) complete(t *rapid.T) { h.fire(t, "Complete") }
+func (h *unitHarness) cancel(t *rapid.T)   { h.fire(t, "Cancel") }
 
-func (h *unitHarness) cancel(t *rapid.T) {
-	at := h.at()
-	var want error
-	switch h.state {
-	case Cancelled:
-		want = ErrCancelled
-	case Pending:
-		h.state, h.times[Cancelled] = Cancelled, at
-	default:
-		want = ErrAlreadyReleased
-	}
-	if err := h.unit.Cancel(at); !errors.Is(err, want) {
-		t.Fatalf("Cancel in %v: got %v, want %v", h.state, err, want)
-	}
+// unblock is legal in every state (the waited-on unit completed): it only clears the wait.
+func (h *unitHarness) unblock(*rapid.T) {
+	h.unit.Unblock()
+	h.blockedBy = ""
 }
-
-func (h *unitHarness) unblock(*rapid.T) { h.unit.Unblock() }
 
 func timeIs(got *time.Time, want time.Time, ok bool) bool {
 	if !ok {
@@ -100,28 +93,129 @@ func (h *unitHarness) check(t *rapid.T) {
 	if cok && xok {
 		t.Fatal("a unit cannot be both completed and cancelled")
 	}
-	if h.unit.IsBlocked() {
-		t.Fatalf("a unit created without a blocker reports blocked by %q", h.unit.BlockedBy())
+	if cok && !rok {
+		t.Fatal("a unit completed without a release time")
+	}
+	h.checkAttributes(t)
+	h.checkRehydrate(t)
+}
+
+// checkAttributes: the blocker follows the model and the construction attributes never change.
+func (h *unitHarness) checkAttributes(t *rapid.T) {
+	if h.unit.IsBlocked() != (h.blockedBy != "") || h.unit.BlockedBy() != h.blockedBy {
+		t.Fatalf("blocked=%v by %q, model %q", h.unit.IsBlocked(), h.unit.BlockedBy(), h.blockedBy)
+	}
+	if h.unit.Id() != "wu-1" || h.unit.Reference() != "ref" || h.unit.SKU() != h.sku || h.unit.LineNo() != h.lineNo || h.unit.SiteId() != h.siteId {
+		t.Fatalf("a transition changed an attribute: id=%q ref=%q sku=%q line=%d site=%q", h.unit.Id(), h.unit.Reference(), h.unit.SKU(), h.unit.LineNo(), h.unit.SiteId())
 	}
 }
 
+// snapshotOf is what a repository persists, read through the getters only.
+func snapshotOf(w *WorkUnit) Snapshot {
+	s := Snapshot{
+		ID: w.Id(), PathId: w.PathId(), CPT: w.CPT(), Reference: w.Reference(), SKU: w.SKU(), GiftWrap: w.GiftWrap(),
+		TransferRef: w.TransferRef(), WorkKind: w.WorkKind(), SiteId: w.SiteId(), Quantity: w.Quantity(), LineNo: w.LineNo(),
+		BlockedBy: w.BlockedBy(), State: w.State(), ReleasedAt: w.ReleasedAt(), CompletedAt: w.CompletedAt(), CancelledAt: w.CancelledAt(),
+	}
+	if m, ok := w.Relocation(); ok {
+		s.Relocation = &m
+	}
+	if m, ok := w.Replenishment(); ok {
+		s.Replenish = &m
+	}
+	if p, ok := w.Pick(); ok {
+		s.Pick = &p
+	}
+	if b, ok := w.CaseBreak(); ok {
+		s.CaseBreak = &b
+	}
+	return s
+}
+
+func fmtTime(at *time.Time) string {
+	if at == nil {
+		return "nil"
+	}
+	return at.Format(time.RFC3339Nano)
+}
+
+// unitView renders every getter, dereferencing pointers so two equal units print equal.
+func unitView(w *WorkUnit) string {
+	s := snapshotOf(w)
+	return fmt.Sprintf("%s|%s|%v|%s|%s|%v|%s|%s|%s|%d|%d|%s|%v|%v|%s|%s|%s|%v|%v|%v|%v",
+		s.ID, s.PathId, s.CPT.Time(), s.Reference, s.SKU, s.GiftWrap, s.TransferRef, s.WorkKind, s.SiteId, s.Quantity, s.LineNo,
+		s.BlockedBy, w.IsBlocked(), s.State, fmtTime(s.ReleasedAt), fmtTime(s.CompletedAt), fmtTime(s.CancelledAt),
+		s.Relocation != nil, s.Replenish != nil, s.Pick != nil, s.CaseBreak != nil)
+}
+
+// checkRehydrate: Rehydrate(snapshot of the unit) shows the same view, and a rehydrated copy
+// accepts and refuses each next transition exactly as the lifecycle model says.
+func (h *unitHarness) checkRehydrate(t *rapid.T) {
+	cp := Rehydrate(snapshotOf(h.unit))
+	if got, want := unitView(cp), unitView(h.unit); got != want {
+		t.Fatalf("rehydrated unit\n%s\nwant\n%s", got, want)
+	}
+	at := propNow.Add(time.Hour)
+	for cmd, try := range transitions {
+		want := lifecycleModel[h.state][cmd]
+		w := Rehydrate(snapshotOf(h.unit))
+		if err := try(w, at); !errors.Is(err, want.err) || (want.err == nil && err != nil) || w.State() != want.next {
+			t.Fatalf("%s on a rehydrated %v unit: %v -> %v, model %v -> %v", cmd, h.state, err, w.State(), want.err, want.next)
+		}
+	}
+}
+
+func (h *unitHarness) states() []string {
+	out := []string{h.state.String()}
+	if h.blockedBy != "" {
+		out = append(out, "blocked")
+	}
+	return out
+}
+
+func newUnitHarness(t *rapid.T) *unitHarness {
+	pid, err := shared.NewPathId("pick-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &unitHarness{
+		state:     Pending,
+		times:     map[State]time.Time{},
+		blockedBy: rapid.SampledFrom([]string{"", "", "wu-0"}).Draw(t, "blockedBy"),
+		sku:       rapid.SampledFrom([]string{"", "SKU-1"}).Draw(t, "sku"),
+		lineNo:    rapid.SampledFrom([]int{0, 1, MaxLineNo}).Draw(t, "lineNo"),
+		siteId:    rapid.SampledFrom([]string{"", "DC-1"}).Draw(t, "siteId"),
+	}
+	u, err := NewWorkUnit("wu-1", pid, shared.NewCPT(propNow), "ref",
+		WithSKU(h.sku), WithLineNo(h.lineNo), WithSiteId(h.siteId), WithBlockedBy(h.blockedBy))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.unit = u
+	return h
+}
+
+func runWorkUnitModel(t *rapid.T, cov *modelCoverage) {
+	h := newUnitHarness(t)
+	cov.repeat(t, map[string]func(*rapid.T){
+		"release": h.release, "complete": h.complete, "cancel": h.cancel, "unblock": h.unblock,
+	}, h.check, h.states)
+}
+
 // TestWorkUnitLifecycleModelProp: any command sequence follows Pending -> Released -> Completed
-// (Pending -> Cancelled), with the model's exact errors and timestamps.
+// (Pending -> Cancelled), with the model's exact errors and timestamps; a refused command
+// changes nothing, Unblock only clears the wait, the construction attributes never change, and
+// Rehydrate(snapshot) gives a unit with the same view and the same next transitions.
 func TestWorkUnitLifecycleModelProp(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		pid, err := shared.NewPathId("pick-a")
-		if err != nil {
-			t.Fatal(err)
-		}
-		u, err := NewWorkUnit("wu-1", pid, shared.NewCPT(propNow), "ref")
-		if err != nil {
-			t.Fatal(err)
-		}
-		h := &unitHarness{unit: u, state: Pending, times: map[State]time.Time{}}
-		t.Repeat(map[string]func(*rapid.T){
-			"release": h.release, "complete": h.complete, "cancel": h.cancel, "unblock": h.unblock, "": h.check,
-		})
-	})
+	rapid.Check(t, func(t *rapid.T) { runWorkUnitModel(t, nil) })
+}
+
+// TestWorkUnitLifecycleModelPropCoverage: every command ran and every state (plus a blocked
+// unit) was reached.
+func TestWorkUnitLifecycleModelPropCoverage(t *testing.T) {
+	cov := newModelCoverage()
+	rapid.Check(t, func(t *rapid.T) { runWorkUnitModel(t, cov) })
+	cov.require(t, "Pending", "Released", "Completed", "Cancelled", "blocked")
 }
 
 // TestRehydrateRoundTripProp: rehydrating a snapshot of a unit's lifecycle gives a unit that

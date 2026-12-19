@@ -282,7 +282,7 @@ jobs:
   # ============================================================
   mutation-fast:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -290,8 +290,13 @@ jobs:
           go-version-file: go.mod
       - name: Install gremlins
         run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
-      - name: Mutation testing (fast subset — release aggregate)
-        run: gremlins unleash ./internal/domain/release
+      # Every class-A (stateful aggregate) domain package, one gremlins run
+      # each; the package list is MUTATION_FAST_PKGS in the Makefile. The
+      # address-space cap kills a runaway loop mutant instead of the runner.
+      - name: Mutation testing (every aggregate package)
+        run: |
+          ulimit -v 4000000
+          make mutation
 
   # Supply-chain sensor: known CVEs in the dependency graph and the Go stdlib.
   # ============================================================

@@ -35,10 +35,13 @@ var propBase = time.Date(2026, 10, 8, 8, 0, 0, 0, time.UTC)
 // random commands; every command must give the same answer (including the exact error), and after
 // every command the pool's whole observable state must equal the model's.
 type poolHarness struct {
-	pool    *WorkPool
-	mode    FeedMode
-	limit   int
-	entries []propEntry
+	pool     *WorkPool
+	mode     FeedMode
+	limit    int
+	alarm    int
+	entries  []propEntry
+	bindings []automation.Binding
+	version  int64
 }
 
 func newPoolHarness(t *rapid.T) *poolHarness {
@@ -48,7 +51,8 @@ func newPoolHarness(t *rapid.T) *poolHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &poolHarness{pool: NewWorkPool(pid, mode, limit, propAlarm), mode: mode, limit: limit}
+	alarm := rapid.IntRange(0, propAlarm).Draw(t, "alarm")
+	return &poolHarness{pool: NewWorkPool(pid, mode, limit, alarm), mode: mode, limit: limit, alarm: alarm}
 }
 
 func drawID(t *rapid.T) string {
@@ -221,9 +225,112 @@ func (h *poolHarness) restore(t *rapid.T) {
 	sameErr(t, "RestoreEntry", h.pool.RestoreEntry(id, shared.NewCPT(cpt), isReleased, isCompleted), want)
 }
 
+func (h *poolHarness) setBindings(t *rapid.T) {
+	in := drawBindings(t)
+	var want error
+	wantChanged := false
+	if len(in) > MaxAutomationBindings || slices.ContainsFunc(in, func(b automation.Binding) bool { return !bindingValid(b) }) {
+		want = ErrInvalidAutomationBinding
+	} else {
+		var next []automation.Binding
+		for _, b := range in {
+			if !slices.Contains(next, b) {
+				next = append(next, b)
+			}
+		}
+		wantChanged = !slices.Equal(next, h.bindings)
+		h.bindings = next
+	}
+	changed, err := h.pool.SetAutomationBindings(in)
+	sameErr(t, "SetAutomationBindings", err, want)
+	if changed != wantChanged {
+		t.Fatalf("SetAutomationBindings(%v) changed=%v, model says %v", in, changed, wantChanged)
+	}
+}
+
+func (h *poolHarness) setVersion(t *rapid.T) {
+	h.version = rapid.Int64Range(0, 1<<40).Draw(t, "version")
+	h.pool.SetVersion(h.version)
+}
+
 func (h *poolHarness) check(t *rapid.T) {
 	h.checkEntries(t)
 	h.checkCounts(t)
+	h.checkRehydrate(t)
+}
+
+// poolView is everything a WorkPool shows through its getters.
+type poolView struct {
+	Path      string
+	Mode      FeedMode
+	Limit     int
+	Alarm     int
+	Entries   []PoolEntrySnapshot
+	Bindings  []automation.Binding
+	Version   int64
+	Backlog   int
+	WIP       int
+	Over      bool
+	Remaining int
+	Known     bool
+}
+
+func viewOf(p *WorkPool) string {
+	remaining, known := p.RemainingCapacity()
+	return fmt.Sprintf("%+v", poolView{
+		Path: p.PathId().String(), Mode: p.Mode(), Limit: p.WIPLimit(), Alarm: p.AlarmThreshold(), Entries: p.Entries(),
+		Bindings: p.AutomationBindings(), Version: p.Version(), Backlog: p.BacklogDepth(), WIP: p.WIP(),
+		Over: p.IsOverAlarmThreshold(), Remaining: remaining, Known: known,
+	})
+}
+
+// checkRehydrate rebuilds the pool the way a repository does (NewWorkPool + RestoreEntry +
+// SetAutomationBindings + SetVersion from the getters) and requires the same view: every
+// state a command reaches must survive persistence.
+func (h *poolHarness) checkRehydrate(t *rapid.T) {
+	cp := NewWorkPool(h.pool.PathId(), h.pool.Mode(), h.pool.WIPLimit(), h.pool.AlarmThreshold())
+	for _, e := range h.pool.Entries() {
+		if err := cp.RestoreEntry(e.WorkUnitId, e.CPT, e.Released, e.Completed); err != nil {
+			t.Fatalf("RestoreEntry(%+v) refused a state the pool holds: %v", e, err)
+		}
+	}
+	if _, err := cp.SetAutomationBindings(h.pool.AutomationBindings()); err != nil {
+		t.Fatalf("SetAutomationBindings refused the stored bindings: %v", err)
+	}
+	cp.SetVersion(h.pool.Version())
+	if got, want := viewOf(cp), viewOf(h.pool); got != want {
+		t.Fatalf("rehydrated pool\n%s\nwant\n%s", got, want)
+	}
+	if !slices.Equal(h.pool.AutomationBindings(), h.bindings) || h.pool.Version() != h.version {
+		t.Fatalf("bindings/version = %v/%d, model %v/%d", h.pool.AutomationBindings(), h.pool.Version(), h.bindings, h.version)
+	}
+}
+
+// states labels the model state for the generator-coverage test.
+func (h *poolHarness) states() []string {
+	var out []string
+	if h.count(propPending) > 0 {
+		out = append(out, "pending")
+	}
+	if h.count(propReleased) > 0 {
+		out = append(out, "released")
+	}
+	if h.count(propCompleted) > 0 {
+		out = append(out, "completed")
+	}
+	if h.full() && h.count(propPending) > 0 {
+		out = append(out, "saturated")
+	}
+	if h.mode == FlowFed && h.count(propReleased) > h.limit {
+		out = append(out, "flowFedPastLimit")
+	}
+	if h.count(propPending) > h.alarm {
+		out = append(out, "overAlarm")
+	}
+	if len(h.bindings) > 0 {
+		out = append(out, "bound")
+	}
+	return out
 }
 
 func (h *poolHarness) checkEntries(t *rapid.T) {
@@ -247,7 +354,7 @@ func (h *poolHarness) checkCounts(t *rapid.T) {
 	if h.pool.Mode() != h.mode || h.pool.WIPLimit() != h.limit {
 		t.Fatalf("mode/limit = %v/%d, model %v/%d", h.pool.Mode(), h.pool.WIPLimit(), h.mode, h.limit)
 	}
-	if h.pool.IsOverAlarmThreshold() != (h.count(propPending) > propAlarm) {
+	if h.pool.IsOverAlarmThreshold() != (h.count(propPending) > h.alarm) || h.pool.AlarmThreshold() != h.alarm {
 		t.Fatalf("IsOverAlarmThreshold = %v with backlog %d", h.pool.IsOverAlarmThreshold(), h.count(propPending))
 	}
 	remaining, known := h.pool.RemainingCapacity()
@@ -257,24 +364,37 @@ func (h *poolHarness) checkCounts(t *rapid.T) {
 }
 
 // TestWorkPoolModelProp: any sequence of commands leaves the pool in the state the naive model
-// predicts, with the same errors: earliest-CPT-first handout, at-most-once release, the WIP
-// ceiling on release-fed pools (never on flow-fed), completion freeing a slot, and a refused
-// command changing nothing.
+// predicts, with the same errors and changed flags: earliest-CPT-first handout, at-most-once
+// release, the WIP ceiling on release-fed pools (never on flow-fed), completion freeing a slot,
+// de-duplicated automation bindings, a refused command changing nothing, and every reached
+// state surviving a repository round trip (NewWorkPool + RestoreEntry).
 func TestWorkPoolModelProp(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		h := newPoolHarness(t)
-		t.Repeat(map[string]func(*rapid.T){
-			"enqueue":     h.enqueue,
-			"releaseNext": h.releaseNext,
-			"release":     h.release,
-			"withdraw":    h.withdraw,
-			"complete":    h.complete,
-			"configure":   h.configure,
-			"reconcile":   h.reconcile,
-			"restore":     h.restore,
-			"":            h.check,
-		})
-	})
+	rapid.Check(t, func(t *rapid.T) { runWorkPoolModel(t, nil) })
+}
+
+// TestWorkPoolModelPropCoverage: across the run every command ran and the model reached
+// pending, released and completed entries, a saturated release-fed pool with work waiting, a
+// flow-fed pool past its WIP number, a backlog over the alarm threshold and a bound pool.
+func TestWorkPoolModelPropCoverage(t *testing.T) {
+	cov := newModelCoverage()
+	rapid.Check(t, func(t *rapid.T) { runWorkPoolModel(t, cov) })
+	cov.require(t, "pending", "released", "completed", "saturated", "flowFedPastLimit", "overAlarm", "bound")
+}
+
+func runWorkPoolModel(t *rapid.T, cov *modelCoverage) {
+	h := newPoolHarness(t)
+	cov.repeat(t, map[string]func(*rapid.T){
+		"enqueue":     h.enqueue,
+		"releaseNext": h.releaseNext,
+		"release":     h.release,
+		"withdraw":    h.withdraw,
+		"complete":    h.complete,
+		"configure":   h.configure,
+		"reconcile":   h.reconcile,
+		"restore":     h.restore,
+		"setBindings": h.setBindings,
+		"setVersion":  h.setVersion,
+	}, h.check, h.states)
 }
 
 // TestWorkPoolReleaseOrderProp: draining a release-fed pool with room for everything hands the work

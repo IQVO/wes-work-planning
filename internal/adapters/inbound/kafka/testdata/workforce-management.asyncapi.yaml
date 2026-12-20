@@ -78,8 +78,10 @@ info:
     it. Removing `building_id` is a future breaking change with its own ADR.
 
     **Which events leave the process on which topic.** The integration topic
-    `warehouse.workforce.events` carries **only** `ShiftPlanCommitted`, fanned
-    out into one message per `PathPlan` line. Every event in this catalog is
+    `warehouse.workforce.events` carries `ShiftPlanCommitted`, fanned out into
+    one message per `PathPlan` line, and (ADR 0046, additive) the two attendance
+    events `AssociateShiftStarted` and `AssociateShiftEnded`, one message each.
+    Nothing else is on it. Every event in this catalog is
     published to the internal analytics topic
     `warehouse.workforce.analytics` (consumed by this service's own analytics
     projector, ADR-0010). Each message below pins its exact `type` and
@@ -142,15 +144,20 @@ channels:
         `type` context attribute, which follows
         `com.warehouse.wes.workforce-management.<entity>.<EventName>`.
 
-        Only `ShiftPlanCommitted` is published to this topic, fanned out into
-        one message per `PathPlan` line of the committed plan, each with its
-        own unique `id`. The remaining messages listed here are published to
-        the analytics topic only — see each message's description.
+        Two kinds of message are published to this topic: `ShiftPlanCommitted`,
+        fanned out into one message per `PathPlan` line of the committed plan,
+        each with its own unique `id`; and the attendance events
+        `AssociateShiftStarted` and `AssociateShiftEnded`, one message each,
+        keyed by the associate id (ADR 0046). The remaining messages listed
+        here are published to the analytics topic only — see each message's
+        description.
       tags:
         - name: workforce-management
       message:
         oneOf:
           - $ref: "#/components/messages/ShiftPlanCommitted"
+          - $ref: "#/components/messages/AssociateShiftStartedIntegration"
+          - $ref: "#/components/messages/AssociateShiftEndedIntegration"
 
   warehouse.workforce.analytics:
     description: |
@@ -303,8 +310,9 @@ components:
         hours.
 
         **Published to `warehouse.workforce.events`.** This is the only
-        domain event on the integration topic; wes-work-planning dispatches on
-        its exact `type`. The adapter loads the committed
+        plan event on the integration topic (the attendance events
+        `AssociateShiftStarted` and `AssociateShiftEnded` share it, ADR 0046);
+        wes-work-planning dispatches on its exact `type`. The adapter loads the committed
         plan through the `ShiftPlanRepo` and **fans the single domain event
         out into one Kafka message per `PathPlan` line** — a plan committed
         with three path lines produces three messages on
@@ -343,6 +351,80 @@ components:
               planned_heads: 3
               planned_rate: 50
               planned_hours: 24
+
+    AssociateShiftStartedIntegration:
+      name: AssociateShiftStarted
+      title: Associate shift started (integration)
+      summary: An associate's roster entry opened at a site; the clock-in fact other contexts compare with their schedule.
+      description: |
+        Published to `warehouse.workforce.events` (ADR 0046, additive). The
+        integration form of the event: same `type` as the analytics message,
+        `dataschema` `urn:warehouse:workforce-management:events:AssociateShiftStarted:v1`
+        and a payload of the associate and, when known, the site. The
+        certifications held at shift start are not carried; they are not an
+        attendance fact. `time` is when the roster entry was created.
+
+        Kafka key and `subject` are the associate id. One message per
+        occurrence, with an `id` minted once and persisted with the outbox row.
+        `site_code` is omitted when the site is unknown (a roster entry
+        created before the site was recorded): consumers must treat absence as
+        "unknown", never as a site and never as "all sites". No shift key is
+        carried: a roster entry has none; a consumer matches the associate and
+        site to its own shift window by `time`.
+      contentType: application/cloudevents+json
+      tags:
+        - name: associate
+        - name: workforce-management
+      payload:
+        $ref: "#/components/schemas/AssociateShiftStartedIntegrationEvent"
+      examples:
+        - name: clockedInAtSite
+          summary: Associate A-1001 starts a shift at site BLD1.
+          payload:
+            specversion: "1.0"
+            id: "7a3e1c9d-2b4f-4e8a-91d6-0c5b8f2a6d13"
+            source: "/warehouse/workforce-management"
+            type: "com.warehouse.wes.workforce-management.associate.AssociateShiftStarted"
+            subject: "A-1001"
+            time: "2026-08-21T22:05:00Z"
+            datacontenttype: "application/json"
+            dataschema: "urn:warehouse:workforce-management:events:AssociateShiftStarted:v1"
+            data:
+              associate_id: "A-1001"
+              site_code: "BLD1"
+
+    AssociateShiftEndedIntegration:
+      name: AssociateShiftEnded
+      title: Associate shift ended (integration)
+      summary: An associate's roster entry closed at a site; the clock-out fact other contexts compare with their schedule.
+      description: |
+        Published to `warehouse.workforce.events` (ADR 0046, additive). The
+        integration form of the event, `dataschema`
+        `urn:warehouse:workforce-management:events:AssociateShiftEnded:v1`.
+        Same keying, `site_code` and unknown-site rules as
+        `AssociateShiftStartedIntegration`. Ending an already-ended shift
+        raises nothing, so there is at most one such message per roster entry.
+      contentType: application/cloudevents+json
+      tags:
+        - name: associate
+        - name: workforce-management
+      payload:
+        $ref: "#/components/schemas/AssociateShiftEndedIntegrationEvent"
+      examples:
+        - name: clockedOutAtSite
+          summary: Associate A-1001 ends the shift at site BLD1.
+          payload:
+            specversion: "1.0"
+            id: "b81d4f6a-3c27-4a95-8e0b-5d9a1c7e4f20"
+            source: "/warehouse/workforce-management"
+            type: "com.warehouse.wes.workforce-management.associate.AssociateShiftEnded"
+            subject: "A-1001"
+            time: "2026-08-22T06:00:00Z"
+            datacontenttype: "application/json"
+            dataschema: "urn:warehouse:workforce-management:events:AssociateShiftEnded:v1"
+            data:
+              associate_id: "A-1001"
+              site_code: "BLD1"
 
     ShiftPlanCommittedAnalytics:
       name: ShiftPlanCommitted
@@ -485,9 +567,11 @@ components:
         qualification gate for assignment: an associate untrained on a path
         cannot be placed on it.
 
-        **Not on the integration topic.** Published only to the internal
-        analytics topic `warehouse.workforce.analytics` (dataschema
-        `urn:warehouse:workforce-management:analytics:<EventName>:v1`).
+        **Analytics form.** This message is the analytics-topic form
+        (`warehouse.workforce.analytics`, dataschema
+        `urn:warehouse:workforce-management:analytics:<EventName>:v1`). Same
+        `type` as `AssociateShiftStartedIntegration` (ADR 0046), a different `dataschema` and
+        payload; that one is on the integration topic.
       contentType: application/cloudevents+json
       tags:
         - name: associate
@@ -620,9 +704,11 @@ components:
         associate, so downstream consumers should treat this as a terminal
         signal for the associate's labor picture on the shift.
 
-        **Not on the integration topic.** Published only to the internal
-        analytics topic `warehouse.workforce.analytics` (dataschema
-        `urn:warehouse:workforce-management:analytics:<EventName>:v1`).
+        **Analytics form.** This message is the analytics-topic form
+        (`warehouse.workforce.analytics`, dataschema
+        `urn:warehouse:workforce-management:analytics:<EventName>:v1`). Same
+        `type` as `AssociateShiftEndedIntegration` (ADR 0046), a different `dataschema` and
+        payload; that one is on the integration topic.
       contentType: application/cloudevents+json
       tags:
         - name: associate
@@ -1367,6 +1453,78 @@ components:
                 associate_id:
                   type: string
                   description: Identifier of the associate whose shift ended.
+
+    AssociateShiftStartedIntegrationEvent:
+      title: AssociateShiftStarted CloudEvent (integration)
+      description: CloudEvent for the integration form of an associate's shift start.
+      allOf:
+        - $ref: "#/components/schemas/CloudEventBase"
+        - type: object
+          required:
+            - type
+            - dataschema
+            - data
+          properties:
+            type:
+              type: string
+              description: Fixed type for this event.
+              const: "com.warehouse.wes.workforce-management.associate.AssociateShiftStarted"
+            dataschema:
+              type: string
+              description: Fixed dataschema for this event.
+              const: "urn:warehouse:workforce-management:events:AssociateShiftStarted:v1"
+            data:
+              type: object
+              description: The associate now on shift, and the site when known.
+              required:
+                - associate_id
+              properties:
+                associate_id:
+                  type: string
+                  description: Identifier of the associate.
+                site_code:
+                  type: string
+                  description: |
+                    Canonical site the associate works at (ADR 0034). Omitted
+                    when the site is unknown; absence means unknown, not
+                    "all sites". Not `required`: roster entries created before
+                    the site was recorded lack it.
+
+    AssociateShiftEndedIntegrationEvent:
+      title: AssociateShiftEnded CloudEvent (integration)
+      description: CloudEvent for the integration form of an associate's shift end.
+      allOf:
+        - $ref: "#/components/schemas/CloudEventBase"
+        - type: object
+          required:
+            - type
+            - dataschema
+            - data
+          properties:
+            type:
+              type: string
+              description: Fixed type for this event.
+              const: "com.warehouse.wes.workforce-management.associate.AssociateShiftEnded"
+            dataschema:
+              type: string
+              description: Fixed dataschema for this event.
+              const: "urn:warehouse:workforce-management:events:AssociateShiftEnded:v1"
+            data:
+              type: object
+              description: The associate whose shift closed, and the site when known.
+              required:
+                - associate_id
+              properties:
+                associate_id:
+                  type: string
+                  description: Identifier of the associate.
+                site_code:
+                  type: string
+                  description: |
+                    Canonical site the associate works at (ADR 0034). Omitted
+                    when the site is unknown; absence means unknown, not
+                    "all sites". Not `required`: roster entries created before
+                    the site was recorded lack it.
 
     InitiatedBy:
       type: object

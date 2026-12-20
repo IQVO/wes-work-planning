@@ -353,6 +353,7 @@ components:
               planned_hours: 24
 
     AssociateShiftStartedIntegration:
+      x-no-consumer-reason: "pending: intended consumer workforce-scheduling (workforce-management ADR 0046) is not built or registered yet; it must declare the type in its asyncapi"
       name: AssociateShiftStarted
       title: Associate shift started (integration)
       summary: An associate's roster entry opened at a site; the clock-in fact other contexts compare with their schedule.
@@ -394,6 +395,7 @@ components:
               site_code: "BLD1"
 
     AssociateShiftEndedIntegration:
+      x-no-consumer-reason: "pending: intended consumer workforce-scheduling (workforce-management ADR 0046) is not built or registered yet; it must declare the type in its asyncapi"
       name: AssociateShiftEnded
       title: Associate shift ended (integration)
       summary: An associate's roster entry closed at a site; the clock-out fact other contexts compare with their schedule.

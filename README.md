@@ -413,7 +413,7 @@ A `Makefile` mirrors the CI sensors so they can be run locally, before pushing.
 make check        # fast pre-commit loop: fmt-check, vet, build, lint, test -race
 make check-all    # check + 90% coverage gate + arch-test + bdd (pre-push gate)
 make vuln         # govulncheck ./... — known CVEs in deps and the Go stdlib
-make mutation     # fast blocking mutation subset CI enforces (./internal/domain/release)
+make mutation     # blocking mutation set CI enforces: one gremlins run per class-A package (release, workunit, flowsignal)
 make contract     # Schemathesis property-based contract tests vs apis/openapi.yaml
 ```
 

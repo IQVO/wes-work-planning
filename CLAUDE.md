@@ -97,7 +97,8 @@ make check-all   # + coverage gate (90%), arch-test, bdd — run before pushing
 ```
 
 `make vuln` when touching `go.mod`; `make mutation` for the blocking mutation
-subset. Proactively run `make check` yourself rather than relying on lefthook.
+set (one gremlins run per class-A package of `MUTATION_FAST_PKGS`: release,
+workunit, flowsignal). Proactively run `make check` yourself rather than relying on lefthook.
 
 Fleet-wide rules: `.claude/rules/fleet/*.md` (canonical in IQVO/warehouse-docs `agents/fleet/`; never hand-edit).
 

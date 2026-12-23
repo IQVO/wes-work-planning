@@ -475,6 +475,20 @@ subscriptions:
       process: product-classification-propagation
       useCases: [ObserveProductClassification, ObservePackLevel]
       purpose: "Keep the local product classification copy and pack view used to stamp released work (ADR-0035, ADR-0045)."
+  - id: consume-material-flow-control-subsystem-capacity
+    operation:
+      asset: material-flow-control/asyncapi
+      id: publishSubsystemCapacityChanged
+      consumerOperation: consumeAutomationCapacityEvents
+      event:
+        channel: warehouse.material-flow-control.events
+        types:
+          - com.warehouse.wes.material-flow-control.subsystemcapacity.SubsystemCapacityChanged
+    business:
+      capability: flow-balancing.automation-capacity-view
+      process: automation-capacity-observation
+      useCases: [ObserveAutomationCapacity]
+      purpose: "Keep the automation capacity read model that observe and enforce modes consult (ADR-0052)."
   - id: consume-inventory-storage-reservation-events
     operation:
       asset: inventory-storage/asyncapi

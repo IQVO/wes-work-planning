@@ -174,7 +174,7 @@ CloudEvents attributes; the payload from `DataAs`.
 
 | `type` | `data` | Effect here |
 |---|---|---|
-| `com.warehouse.wes.workforce-management.shiftplan.ShiftPlanCommitted` | `building_id`, `shift_id`, `path_id`, `planned_heads`, `planned_rate`, `planned_hours` | `path_id` validated against the process-path catalogue; upserts the `LaborPlanObserved` projection for `path_id`. A pure projection: nothing is compared and nothing is published (the drift check moved to warehouse-planning, ADR-0049) |
+| `com.warehouse.wes.workforce-management.shiftplan.ShiftPlanCommitted` | `building_id`, `shift_id`, `path_id`, `planned_heads`, `planned_rate`, `planned_hours` (+ optional `scheduled_shift_id`, [ADR-0058](../adr/0058-scheduled-shift-id-tolerated-next-to-shift-id.md): tolerated in any JSON shape, never read or stored) | `path_id` validated against the process-path catalogue; upserts the `LaborPlanObserved` projection for `path_id`. A pure projection: nothing is compared and nothing is published (the drift check moved to warehouse-planning, ADR-0049) |
 
 Workforce publishes **one message per path line**, which is why the projection
 keys cleanly on `path_id`. This context holds no shift plan of its own (the

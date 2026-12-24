@@ -1,7 +1,6 @@
 package kafka
 
 import (
-	"encoding/json"
 	"time"
 )
 
@@ -10,19 +9,31 @@ import (
 //
 // ScheduledShiftId is the additive, OPTIONAL id of the workforce-scheduling
 // shift (ADR-0058), sent next to the legacy ShiftId. Neither is stored or
-// forwarded: the labor-plan view is keyed by PathId. It is kept raw so the
-// decode accepts any JSON shape: a message the legacy fields alone accept
-// is never stopped by this key (a typed string would fail the whole decode
-// on a number or an object and send the message to the DLQ). Absent
-// decodes as nil and is omitted again on marshal, never null.
+// forwarded: the labor-plan view is keyed by PathId. The field exists to
+// document the key and to keep its tolerance testable: it accepts any JSON
+// value, records only that the key was present, copies and keeps none of the
+// value, and is omitted on marshal when absent (omitzero), so a message the legacy fields alone accept is never stopped by this key (a typed
+// string would fail the whole decode on a number or an object and send the
+// message to the DLQ). Only a document nested beyond the decoder's depth limit
+// is refused, at the envelope, as it is for any key.
 type shiftPlanCommittedData struct {
-	BuildingId       string          `json:"building_id"`
-	ShiftId          string          `json:"shift_id"`
-	ScheduledShiftId json.RawMessage `json:"scheduled_shift_id,omitempty"`
-	PathId           string          `json:"path_id"`
-	PlannedHeads     int             `json:"planned_heads"`
-	PlannedRate      float64         `json:"planned_rate"`
-	PlannedHours     float64         `json:"planned_hours"`
+	BuildingId       string   `json:"building_id"`
+	ShiftId          string   `json:"shift_id"`
+	ScheduledShiftId seenJSON `json:"scheduled_shift_id,omitzero"`
+	PathId           string   `json:"path_id"`
+	PlannedHeads     int      `json:"planned_heads"`
+	PlannedRate      float64  `json:"planned_rate"`
+	PlannedHours     float64  `json:"planned_hours"`
+}
+
+// seenJSON accepts any JSON value and keeps only that it was there:
+// encoding/json hands UnmarshalJSON a slice of its own buffer, so the value
+// is neither copied nor retained, as an unknown key would not be.
+type seenJSON struct{ present bool }
+
+func (s *seenJSON) UnmarshalJSON([]byte) error {
+	s.present = true
+	return nil
 }
 
 // inventoryEventData is shared by StockReserved and ReservationRevoked.

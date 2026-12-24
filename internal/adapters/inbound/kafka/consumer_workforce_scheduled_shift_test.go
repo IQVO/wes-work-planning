@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -38,15 +39,16 @@ func TestShiftPlanCommittedData_LegacyOnlyIsByteIdentical(t *testing.T) {
 	}
 }
 
-// The key is carried when present, whatever its JSON shape (the consumer
-// tolerates it and never reads it), and the legacy fields decode as before.
-func TestShiftPlanCommittedData_CarriesTheKeyWhenPresent(t *testing.T) {
+// The key decodes in any JSON shape (null included) and leaves the legacy
+// fields as they are. Only its presence is recorded: the consumer never reads it.
+func TestShiftPlanCommittedData_DecodesTheKeyInAnyShape(t *testing.T) {
 	for _, tc := range []struct{ name, raw string }{
 		{"string", `"` + scheduledShiftV7 + `"`},
 		{"number", `12345`},
 		{"object", `{"id":"x"}`},
 		{"array", `["x"]`},
 		{"boolean", `true`},
+		{"null", `null`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wire := `{"building_id":"wh1","shift_id":"shift-1","path_id":"pick-zone-a",` +
@@ -55,13 +57,43 @@ func TestShiftPlanCommittedData_CarriesTheKeyWhenPresent(t *testing.T) {
 			if err := json.Unmarshal([]byte(wire), &d); err != nil {
 				t.Fatalf("a scheduled_shift_id of this shape stopped the decode: %v", err)
 			}
-			if string(d.ScheduledShiftId) != tc.raw {
-				t.Errorf("carried %s, want %s", d.ScheduledShiftId, tc.raw)
+			if !d.ScheduledShiftId.present {
+				t.Error("the key was present and not seen")
 			}
-			if d.ShiftId != "shift-1" || d.PlannedHeads != 4 {
+			if d.ShiftId != "shift-1" || d.PlannedHeads != 4 || d.PathId != "pick-zone-a" {
 				t.Errorf("legacy fields decoded as %+v", d)
 			}
 		})
+	}
+}
+
+// An absent key is not seen.
+func TestShiftPlanCommittedData_AbsentKeyIsNotSeen(t *testing.T) {
+	var d shiftPlanCommittedData
+	if err := json.Unmarshal([]byte(`{"path_id":"p"}`), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.ScheduledShiftId.present {
+		t.Error("an absent key was seen")
+	}
+}
+
+// The key costs no copy: a megabyte value allocates what a megabyte unknown
+// key allocates (nothing proportional), never a copy of the value.
+func TestShiftPlanCommittedData_DoesNotCopyTheKey(t *testing.T) {
+	big := []byte(`{"path_id":"p","scheduled_shift_id":"` + strings.Repeat("a", 1<<20) + `"}`)
+	var ms1, ms2 runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&ms1)
+	for range 10 {
+		var d shiftPlanCommittedData
+		if err := json.Unmarshal(big, &d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runtime.ReadMemStats(&ms2)
+	if per := (ms2.TotalAlloc - ms1.TotalAlloc) / 10; per > 64<<10 {
+		t.Errorf("%d bytes allocated per decode of a 1 MB key: the value is copied", per)
 	}
 }
 

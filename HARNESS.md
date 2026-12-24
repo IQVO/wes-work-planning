@@ -45,7 +45,7 @@ delivery jobs (push to `main` only), not sensors.
 | `contract` | Schemathesis property-based contract tests over `apis/openapi.yaml` (`scripts/contract-test.sh`) | PR + push (develop, main) | yes by fleet policy (never merge red); not a required check |
 | `evals-tests` | agent evals: MCP evals (E1 schemas, E2 wire conformance, E3 behavioral) | PR + push (develop, main) | yes by fleet policy (never merge red); not a required check |
 | `integration` | `go test -tags=integration ./...` (testcontainers; real Postgres/Kafka where the package needs them) | PR + push (develop, main) | yes (required check) |
-| `mutation-fast` | gremlins (`gremlins unleash ./internal/domain/release`), thresholds in `.gremlins.yaml` | PR + push (develop, main) | yes (required check) |
+| `mutation-fast` | gremlins via `make mutation` (one `gremlins unleash` per class-A package: `./internal/domain/release`, `./internal/domain/workunit`, `./internal/domain/flowsignal`), thresholds in `.gremlins.yaml` | PR + push (develop, main) | yes (required check) |
 | `vuln` | govulncheck over the module and its Go stdlib version | PR + push (develop, main) | yes (required check) |
 | `mutation` | gremlins over the full domain layer (`gremlins unleash ./internal/domain`) | weekly schedule (Mon 06:00 UTC) + manual dispatch | no (advisory; opens a `harness:red` issue on failure) |
 | `drift` | continuous drift: deadcode, `go mod tidy -diff`, knip (web/), coverage-quality (high coverage + surviving mutant) | weekly schedule (Mon 06:00 UTC) + manual dispatch | no (advisory; opens a `harness:red` issue on failure) |
@@ -136,7 +136,7 @@ logic were subtly wrong (`>=` to `>`, a negated boolean, a swapped operand). 100
 mutant means a test walks the path but asserts nothing about it — the failure mode the `drift` job's
 coverage-quality check is built to catch.
 
-In this repo: `mutation-fast` runs `gremlins unleash ./internal/domain/release`; `mutation` runs `gremlins unleash ./internal/domain --workers 1 --timeout-coefficient 30`.
+In this repo: `mutation-fast` runs `make mutation` (`gremlins unleash` on each of `./internal/domain/release`, `./internal/domain/workunit` and `./internal/domain/flowsignal`, the `MUTATION_FAST_PKGS` list); `mutation` runs `gremlins unleash ./internal/domain --workers 1 --timeout-coefficient 30`.
 
 **gremlins fails when the measured value is `<=` the configured threshold** (not `<`) — see `.gremlins.yaml`.
 Always measure first, then set the threshold strictly below what you measured; never copy a sibling repo's

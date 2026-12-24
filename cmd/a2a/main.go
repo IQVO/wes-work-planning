@@ -38,6 +38,7 @@ import (
 	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/telemetry"
 	"github.com/claudioed/wes-work-planning/internal/application/ports"
 	"github.com/claudioed/wes-work-planning/internal/application/usecases"
+	"github.com/claudioed/wes-work-planning/internal/automationenv"
 	"github.com/claudioed/wes-work-planning/internal/bootretry"
 )
 
@@ -87,6 +88,10 @@ func run() error {
 		return err
 	}
 	defer repos.close()
+	// ADR-0052: the same opt-in release rule as cmd/wes (default off).
+	if repos.automation, err = automationenv.LoadForRelease(os.Getenv); err != nil {
+		return err
+	}
 
 	classifications, err := buildClassificationLookup(os.Getenv("PRODUCT_CLASSIFICATION_MODE"), repos.pool, logger)
 	if err != nil {
@@ -122,6 +127,10 @@ type repositories struct {
 	workUnits ports.WorkUnitRepo
 	pool      *pgxpool.Pool
 	uow       ports.UnitOfWork
+	// automation is what AUTOMATION_CAPACITY_MODE selected (ADR-0052) and
+	// automationCapacity the read model it reads; zero value = off.
+	automation         automationenv.Settings
+	automationCapacity ports.AutomationCapacity
 	// close releases the Postgres pool.
 	close func()
 }
@@ -157,11 +166,12 @@ func wireRepositories(logger *slog.Logger, databaseURL string) (repositories, er
 		return repositories{}, err
 	}
 	return repositories{
-		pools:     postgres.NewWorkPoolRepo(pool),
-		workUnits: postgres.NewWorkUnitRepo(pool),
-		pool:      pool,
-		uow:       postgres.NewUnitOfWork(pool),
-		close:     pool.Close,
+		pools:              postgres.NewWorkPoolRepo(pool),
+		workUnits:          postgres.NewWorkUnitRepo(pool),
+		pool:               pool,
+		uow:                postgres.NewUnitOfWork(pool),
+		automationCapacity: postgres.NewAutomationCapacityRepo(pool),
+		close:              pool.Close,
 	}, nil
 }
 
@@ -211,18 +221,19 @@ func wireEventPublisher(logger *slog.Logger, kafkaBrokers string, repos reposito
 }
 
 // newA2ADeps wires the A2A adapter's Deps over the SAME use cases the HTTP
-// and MCP adapters use: SampleBacklog and RebalanceDecision (the flow_status
-// skill's composed read) and ReleaseNextWork (the release_next_work skill),
-// each in the repositories' UnitOfWork so the state change and its events
-// commit together (ADR-0014). publisher is whatever wireEventPublisher chose —
-// the A2A agent publishes through the platform's outbox exactly like cmd/wes
-// and cmd/mcp do.
+// and MCP adapters use: the side-effect-free PeekBacklogTelemetry and
+// PeekRebalanceRecommendation queries (the flow_status skill's composed read,
+// ADR-0055/ADR-0056: no publisher, no unit of work) and ReleaseNextWork (the
+// release_next_work skill) in the repositories' UnitOfWork so the state
+// change and its events commit together (ADR-0014). publisher is whatever
+// wireEventPublisher chose — release_next_work publishes through the
+// platform's outbox exactly like cmd/wes and cmd/mcp do.
 func newA2ADeps(repos repositories, publisher ports.EventPublisher) inbounda2a.Deps {
 	clock := system.Clock{}
 	return inbounda2a.Deps{
-		SampleBacklog:     usecases.NewSampleBacklog(repos.pools, publisher, clock).WithUnitOfWork(repos.uow),
-		RebalanceDecision: usecases.NewRebalanceDecision(repos.pools, publisher, clock).WithUnitOfWork(repos.uow),
-		ReleaseNextWork:   usecases.NewReleaseNextWork(repos.pools, repos.workUnits, publisher, clock).WithUnitOfWork(repos.uow).WithMetrics(telemetry.NewReleaseMetrics()),
+		PeekBacklogTelemetry:        usecases.NewPeekBacklogTelemetry(repos.pools),
+		PeekRebalanceRecommendation: usecases.NewPeekRebalanceRecommendation(repos.pools),
+		ReleaseNextWork:             repos.automation.Wire(usecases.NewReleaseNextWork(repos.pools, repos.workUnits, publisher, clock).WithUnitOfWork(repos.uow).WithMetrics(telemetry.NewReleaseMetrics()), repos.automationCapacity, telemetry.NewAutomationMetrics()),
 	}
 }
 
@@ -270,8 +281,22 @@ func serveA2A(logger *slog.Logger, srv *http.Server) error {
 func newRouter(a2aHandler http.Handler, card *a2a.AgentCard, serviceName string) http.Handler {
 	r := chi.NewRouter()
 	metricCfg := otelchimetric.NewBaseConfig(serviceName)
-	r.Use(otelchi.Middleware(serviceName, otelchi.WithChiRoutes(r)))
-	r.Use(otelchimetric.NewServerRequestDuration(metricCfg))
+	// Probe endpoints (/healthz) fire every few seconds per pod; excluding them
+	// from otelchi spans and the otelchimetric RED histogram keeps dashboards and
+	// traces free of health-check noise.
+	r.Use(otelchi.Middleware(serviceName, otelchi.WithChiRoutes(r),
+		otelchi.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/healthz" })))
+	requestDuration := otelchimetric.NewServerRequestDuration(metricCfg)
+	r.Use(func(next http.Handler) http.Handler {
+		instrumented := requestDuration(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == "/healthz" {
+				next.ServeHTTP(w, req)
+				return
+			}
+			instrumented.ServeHTTP(w, req)
+		})
+	})
 	r.Use(otelchimetric.NewServerActiveRequests(metricCfg))
 	r.Get("/healthz", healthz)
 	r.Handle(a2asrv.WellKnownAgentCardPath, a2asrv.NewStaticAgentCardHandler(card))

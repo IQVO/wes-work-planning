@@ -47,6 +47,12 @@ func TestEstimate(t *testing.T) {
 			pickload.Load{Unit: workunit.PickUnitCase, Eaches: 12, Handles: 1, WeightG: 900, WeightKnown: true}, nil},
 		{"case pick with no active CASE level", workunit.PickUnitCase, 12, view(eachSized, nil), pickload.Load{}, pickload.ErrNoActiveCaseLevel},
 		{"case pick that is not a whole number of cases", workunit.PickUnitCase, 13, view(nil, caseOf12), pickload.Load{}, pickload.ErrNotCaseMultiple},
+		{"case level of exactly 1 each per case is an active CASE level: 3 eaches are 3 handles", workunit.PickUnitCase, 3,
+			view(nil, &productclassificationview.PackFacts{Level: productclassificationview.PackLevelCase, UnitsPerPack: 1}),
+			pickload.Load{Unit: workunit.PickUnitCase, Eaches: 3, Handles: 3}, nil},
+		{"case level declaring 0 eaches per case is not an active CASE level", workunit.PickUnitCase, 3,
+			view(nil, &productclassificationview.PackFacts{Level: productclassificationview.PackLevelCase}),
+			pickload.Load{}, pickload.ErrNoActiveCaseLevel},
 		{"zero eaches", workunit.PickUnitEach, 0, view(nil, nil), pickload.Load{}, pickload.ErrInvalidQuantity},
 		{"unknown unit", workunit.PickUnit("PALLET"), 1, view(nil, nil), pickload.Load{}, workunit.ErrUnknownPickUnit},
 	}

@@ -215,6 +215,37 @@ or `housekeeping sweep failed` (ERROR). Every statement is idempotent, so N
 replicas sweeping is harmless. `processed_events` is **not** swept and grows
 with every consumed event.
 
+## Owner-side flow sampler
+
+`schedule.FlowSampler` ([ADR-0057](../adr/0057-owner-side-flow-sampler.md))
+runs in every `cmd/wes` replica. It runs one pass at start, then one every
+`FLOW_SAMPLER_INTERVAL` (30 s; `0` = off).
+
+A pass visits every path that has a work pool and whose family the
+catalogue still recognises. For each path, in one transaction, it:
+
+1. claims the path's `flow_signal_latches` row (`FOR UPDATE SKIP LOCKED`; a
+   row held by another replica is skipped);
+2. skips the path if it was sampled less than half an interval ago;
+3. reads the pool;
+4. writes the raised alarms to the outbox and saves the latches.
+
+An alarm is raised on the rising edge, and again only after
+`FLOW_SAMPLER_REASSERT_INTERVAL` (15 m; `0` = edge only) while the condition
+lasts. A cleared condition re-arms its latch.
+
+Shutdown stops the sampler first. The path in flight finishes (at most 5 s)
+before the relay's final pass.
+
+Routine procedures:
+
+- **Re-announce an active breach now.** Clear the path's latch:
+  `UPDATE flow_signal_latches SET backlog_breached_at = NULL, path_throttled_at = NULL, labor_reassignment_at = NULL, sampled_at = NULL WHERE path_id = '<path>'`.
+  The next pass raises every still-active signal again.
+- **Silence the sampler.** Set `FLOW_SAMPLER_INTERVAL=0`
+  (`config.flowSamplerInterval: "0"`). The `get_*` / REST commands still
+  publish per call (ADR-0037).
+
 ## Analytics reader routes (`apis/openapi-reports.yaml`)
 
 `cmd/wes-reports` serves three routes. They are not in the OLTP spec
@@ -322,6 +353,21 @@ and, optionally, `MIGRATIONS_DATABASE_URL`) or
 `ANALYTICS_READER_DATABASE_URL`), then `kubectl rollout restart` the
 Deployments that read it (api and mcp for OLTP; projector and reports for
 analytics). DSNs are read only at boot.
+
+### A pool is held by automation (`409 automation-capacity-held`)
+
+Only with `AUTOMATION_CAPACITY_MODE=enforce` and a pool whose `automationBindings` name a subsystem
+(ADR-0052). The problem `detail` names the subsystem and the reason (`UNAVAILABLE` or `SATURATED`).
+
+1. Read the last snapshot: `SELECT * FROM automation_capacity WHERE subsystem_kind = 'ASRS' AND subsystem_id = '<id>'`
+   (`status`, `open_work`, `units_available`, `measured_at`, `received_at`).
+2. The hold ends by itself when material-flow-control publishes a newer `SubsystemCapacityChanged`; there
+   is no expiry, so a stale `UNAVAILABLE` persists if MFC is down. Check `measured_at` first.
+3. To release now without waiting: `PUT /paths/{pathId}/pool` with the same body and
+   `"automationBindings": []` (unbinds the pool), or set `AUTOMATION_CAPACITY_MODE=observe`
+   (nothing is refused, `release_automation_would_hold_total` keeps counting) or `off`.
+4. Counters: `release_automation_held_total`, `release_automation_would_hold_total`,
+   `automation_capacity_observed_total` (`subsystem.kind`, `subsystem.id`, `hold.reason`).
 
 ### Change a path's WIP limit or feed mode
 

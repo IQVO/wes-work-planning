@@ -1,0 +1,20 @@
+{
+  "name": "com.warehouse.wes/wes-work-planning",
+  "version": "2.0.4",
+  "title": "Wes Work Planning MCP",
+  "description": "The core WES context: charge forecasts, waveless release and flow balancing.",
+  "websiteUrl": "https://iqvo.github.io/wes-work-planning/",
+  "repository": {
+    "url": "https://github.com/IQVO/wes-work-planning",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "http://localhost:8010/api/mcp/wes-work-planning",
+      "protocolVersions": [
+        "2025-11-25"
+      ]
+    }
+  ]
+}

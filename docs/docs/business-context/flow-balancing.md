@@ -103,6 +103,18 @@ table above is a two-line unit test.
 
 See [ADR-0003](../adr/0003-flow-balancing-as-domain-service.md).
 
+### Announcing the alarms is the owner's job
+
+The rule above stays a domain service that is evaluated on read. A caller
+that asks still gets an answer with no staleness. What changed in
+[ADR-0057](../adr/0057-owner-side-flow-sampler.md) is who **announces** a
+breach. Before, an event left this context only when someone called the
+command. Now `cmd/wes` evaluates the same rule on its own every
+`FLOW_SAMPLER_INTERVAL` and publishes each alarm once, on its rising edge.
+The scheduler is a thin driver, and the edge trigger is the pure
+`flowsignal` latch, so the rule is still tested as a rule and not through a
+scheduler.
+
 ## Optional labour context
 
 The `POST /paths/{pathId}/rebalance-decisions` answer may include a `laborPlan` object: the

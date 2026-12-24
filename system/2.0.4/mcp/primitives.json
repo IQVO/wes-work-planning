@@ -1,0 +1,244 @@
+{
+  "apiVersion": "warehouse/mcp-primitives/v1",
+  "server": "com.warehouse.wes/wes-work-planning",
+  "tools": [
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Return the live backlog read model for a process path: pending backlog depth, released WIP, feed mode (ReleaseFed or FlowFed), and whether it is over its alarm threshold. Side effect: when the pool is over its alarm threshold, every call publishes a BacklogThresholdBreached event to the work-planning and analytics topics.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pathId": {
+            "type": "string",
+            "description": "the process path to sample, e.g. pick-zone-a or pack-station-3"
+          }
+        },
+        "required": [
+          "pathId"
+        ],
+        "additionalProperties": false
+      },
+      "name": "get_backlog_telemetry",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "pathId": {
+            "type": "string"
+          },
+          "backlogDepth": {
+            "type": "integer"
+          },
+          "wip": {
+            "type": "integer"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "overAlarmThreshold": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pathId",
+          "backlogDepth",
+          "wip",
+          "mode",
+          "overAlarmThreshold"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Return the Drum-Buffer-Rope flow-balancing recommendation for a process path: NoActionNeeded, ThrottleUpstream (a flow-fed path over its alarm threshold), or ReassignLabor (a release-fed path saturated at its WIP limit with work still backlogged). Side effect: every ThrottleUpstream answer publishes a PathThrottled event and every ReassignLabor answer publishes a LaborReassignmentFlagged event to the work-planning and analytics topics.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pathId": {
+            "type": "string",
+            "description": "the process path to evaluate for flow balancing, e.g. pick-zone-a"
+          }
+        },
+        "required": [
+          "pathId"
+        ],
+        "additionalProperties": false
+      },
+      "name": "get_rebalance_recommendation",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "pathId": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "backlogDepth": {
+            "type": "integer"
+          },
+          "wip": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pathId",
+          "action",
+          "backlogDepth",
+          "wip"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "idempotentHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Return the Release Throughput & Backlog Health report (work released, work units completed, backlog-threshold breaches, path throttles, rate-deviation detections) per process path and hour, for a time window, optionally filtered by path. Reads via the wes-reports REST service.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "start of the window, inclusive, RFC3339 (required)"
+          },
+          "to": {
+            "type": "string",
+            "description": "end of the window, exclusive, RFC3339 (required)"
+          },
+          "pathId": {
+            "type": "string",
+            "description": "optional process-path filter, e.g. pick-zone-a; omit for every path"
+          },
+          "granularity": {
+            "type": "string",
+            "description": "optional time bucket granularity; only 'hour' is supported, and omitting it means hour"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "name": "get_release_throughput_report",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "pathId": {
+                  "type": "string"
+                },
+                "hourBucket": {
+                  "type": "string"
+                },
+                "workReleased": {
+                  "type": "integer"
+                },
+                "workUnitCompleted": {
+                  "type": "integer"
+                },
+                "backlogThresholdBreached": {
+                  "type": "integer"
+                },
+                "pathThrottled": {
+                  "type": "integer"
+                },
+                "rateDeviationDetected": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "pathId",
+                "hourBucket",
+                "workReleased",
+                "workUnitCompleted",
+                "backlogThresholdBreached",
+                "pathThrottled",
+                "rateDeviationDetected"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Release the next highest-priority (earliest-CPT) pending work unit into a process path's pool, per the release policy. Rejected if the path has no pool, the pool is empty, or a release-fed pool is already at its WIP limit. Returns the released unit's id, CPT, and reference.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pathId": {
+            "type": "string",
+            "description": "the process path whose next priority-ordered work unit should be released into active work"
+          }
+        },
+        "required": [
+          "pathId"
+        ],
+        "additionalProperties": false
+      },
+      "name": "release_next_work",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "workUnitId": {
+            "type": "string"
+          },
+          "cpt": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workUnitId",
+          "cpt",
+          "ref"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "resources": [],
+  "resourceTemplates": [
+    {
+      "description": "Live backlog telemetry (depth, WIP, feed mode, alarm state) for one process path.",
+      "mimeType": "application/json",
+      "name": "process path backlog telemetry",
+      "uriTemplate": "telemetry://{pathId}/backlog"
+    }
+  ],
+  "prompts": [
+    {
+      "description": "Standard operating procedure for balancing flow on a process path: read telemetry, decide when to throttle, release, or reassign, and know when to escalate.",
+      "name": "balance_flow"
+    }
+  ]
+}

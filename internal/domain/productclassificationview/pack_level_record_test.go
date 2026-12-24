@@ -11,9 +11,13 @@ func TestDims_CubeNeedsAllThreeSides(t *testing.T) {
 	if got := (productclassificationview.Dims{LengthMm: 400, WidthMm: 300, HeightMm: 200}).CubeMm3(); got != 24_000_000 {
 		t.Fatalf("cube = %d", got)
 	}
-	for _, d := range []productclassificationview.Dims{{}, {LengthMm: 400, WidthMm: 300}, {WeightG: 10}} {
+	// Each side missing on its own, then several: the other sides must
+	// never make the size known.
+	for _, d := range []productclassificationview.Dims{
+		{}, {LengthMm: 400, WidthMm: 300}, {LengthMm: 400, HeightMm: 200}, {WidthMm: 300, HeightMm: 200}, {WeightG: 10},
+	} {
 		if d.Known() || d.CubeMm3() != 0 {
-			t.Fatalf("%+v: an incomplete size must not produce a cube", d)
+			t.Fatalf("%+v: an incomplete size must not be known or produce a cube", d)
 		}
 	}
 }

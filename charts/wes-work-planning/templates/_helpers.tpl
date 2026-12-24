@@ -203,6 +203,17 @@ Fully qualified name of the A2A agent Deployment/Service (<release>-a2a).
 {{- include "wes-work-planning.fullname" . }}-a2a
 {{- end }}
 
+{{/*
+ADR-0052 automation capacity release rule: the two variables every binary that releases work reads (api, mcp, a2a).
+Default off keeps release byte-identical; the consumer group is api-only (see deployment.yaml).
+*/}}
+{{- define "wes-work-planning.automationEnv" -}}
+- name: AUTOMATION_CAPACITY_MODE
+  value: {{ .Values.config.automationCapacityMode | quote }}
+- name: AUTOMATION_OPEN_WORK_FACTOR
+  value: {{ .Values.config.automationOpenWorkFactor | quote }}
+{{- end }}
+
 {{/* agents.colocate (warehouse-infra ADR 0012): "true" iff colocate, mcp and a2a are all on; else empty. */}}
 {{- define "wes-work-planning.agentsColocated" -}}
 {{- if and (.Values.agents | default dict).colocate .Values.mcp.enabled .Values.a2a.enabled }}true{{ end -}}

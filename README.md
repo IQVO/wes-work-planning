@@ -87,7 +87,7 @@ REPLENISHMENT_CONSUMER_GROUP=wes-work-planning-replenishment-local \
 go run ./cmd/wes
 ```
 
-If another broker already owns `localhost:9092` (the warehouse kind cluster does),
+If another broker already owns `localhost:9092` (the warehouse k3s cluster does),
 start the compose Kafka on a free port: `KAFKA_HOST_PORT=19092 docker compose up -d`
 and use `KAFKA_BROKERS=localhost:19092`.
 
@@ -198,7 +198,8 @@ HTTP: the Agent Card at `/.well-known/agent-card.json`, the protocol endpoint
 at `/` and `/a2a` (the fleet's `<CTX>_A2A_ENDPOINT` convention is
 `http://<release>-a2a.<ns>.svc.cluster.local:8093/a2a`), and `GET /healthz`
 for the probes. Two curated, goal-shaped skills — `flow_status` (backlog
-telemetry + rebalance recommendation in one answer) and `release_next_work`
+telemetry + rebalance recommendation in one answer; a read, authority L2,
+that publishes no event — ADR-0056) and `release_next_work`
 (the single state-changing delegation; `WorkReleased` still travels through
 the transactional outbox to Kafka). Skills answer from this context's own
 state; A2A is a delegation channel, never a data-sync channel — facts between
@@ -412,7 +413,7 @@ A `Makefile` mirrors the CI sensors so they can be run locally, before pushing.
 make check        # fast pre-commit loop: fmt-check, vet, build, lint, test -race
 make check-all    # check + 90% coverage gate + arch-test + bdd (pre-push gate)
 make vuln         # govulncheck ./... — known CVEs in deps and the Go stdlib
-make mutation     # fast blocking mutation subset CI enforces (./internal/domain/release)
+make mutation     # blocking mutation set CI enforces: one gremlins run per class-A package (release, workunit, flowsignal)
 make contract     # Schemathesis property-based contract tests vs apis/openapi.yaml
 ```
 
@@ -637,7 +638,7 @@ rejection is a second, independent safety net, not a substitute for it.
 
 ### Smoke-testing against the shared broker
 
-With the `warehouse` kind cluster running and this service running locally
+With the `warehouse` k3s cluster running and this service running locally
 with `KAFKA_BROKERS=localhost:9092` and a unique `KAFKA_CONSUMER_GROUP` (so it
 does not compete with the deployed pod for the partition):
 
@@ -692,7 +693,7 @@ carrying the active span's `trace_id`/`span_id`.
 A Collector is *expected* at `OTEL_EXPORTER_OTLP_ENDPOINT` but never
 *required*: the OTLP exporters dial lazily, so with nothing listening the
 telemetry is silently dropped and the service starts and serves normally. In
-the `warehouse-infra` kind cluster the Helm chart points this at the
+the `warehouse-infra` k3s cluster the Helm chart points this at the
 in-cluster Collector Service (`charts/wes-work-planning/values.yaml`, the
 `otel` block).
 
@@ -836,7 +837,7 @@ this service's own REST API and is never part of `make check`.
 cd web && npm install && npm run dev     # http://localhost:5183
 ```
 
-**Deployed to the kind cluster**, it is built into a static bundle and served
+**Deployed to the k3s cluster**, it is built into a static bundle and served
 by its own `nginx-unprivileged` pod:
 
 ```bash

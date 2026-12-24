@@ -8,8 +8,8 @@
 // sink, no optional relay and no consumer that is off by default.
 //
 // The package is split by concern: config.go (env + logger helpers),
-// catalogue.go, repositories.go, publisher.go, handlers.go, housekeeper.go
-// and serving.go (server lifecycle + graceful shutdown). main.go only
+// catalogue.go, repositories.go, publisher.go, handlers.go, housekeeper.go,
+// flowsampler.go and serving.go (server lifecycle + graceful shutdown). main.go only
 // sequences them -- startup order here is also the reverse of teardown.
 package main
 
@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/wes-work-planning/internal/automationenv"
 )
 
 // serviceName is this service's identity in OTel resource attributes and
@@ -47,6 +48,14 @@ func run(ctx context.Context) error {
 	replenishmentCfg := loadReplenishmentConfig(cfg.kafkaBrokers)
 	packViewCfg := loadPackViewConfig(cfg.kafkaBrokers)
 	if err := validateBootConfig(cfg, classificationCfg, replenishmentCfg, packViewCfg); err != nil {
+		return err
+	}
+	automationCfg, err := automationenv.Load(os.Getenv, cfg.kafkaBrokers)
+	if err != nil {
+		return err
+	}
+	pickSource, err := loadPickSourceMode(os.Getenv)
+	if err != nil {
 		return err
 	}
 
@@ -92,6 +101,11 @@ func run(ctx context.Context) error {
 	}
 	defer stopPublisher()
 
+	flowSampler, err := buildFlowSampler(loadFlowSamplerConfig(), repos, publisher, catalogue, logger)
+	if err != nil {
+		return err
+	}
+
 	return newServing(servingDeps{
 		cfg:                     cfg,
 		logger:                  logger,
@@ -103,7 +117,10 @@ func run(ctx context.Context) error {
 		cancelCatalogueConsumer: cancelCatalogueConsumer,
 		classification:          classification,
 		replenishment:           replenishment,
+		automation:              automationCfg,
+		pickSource:              pickSource,
 		packViewGroupID:         packViewCfg.groupID,
+		flowSampler:             flowSampler,
 	}).run(ctx)
 }
 

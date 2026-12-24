@@ -50,19 +50,19 @@ func (r *WorkUnitRepo) Save(ctx context.Context, unit *workunit.WorkUnit) error 
 		INSERT INTO work_units (id, path_id, cpt, reference, sku, gift_wrap, transfer_ref, work_kind, site_id, quantity, state, released_at, completed_at, line_no,
 			relocation_plan_id, relocation_move_seq, relocation_kind, from_slot, to_slot, blocked_by, cancelled_at,
 			replenishment_request_id, replenishment_from_bin, replenishment_to_bin, replenishment_priority,
-			pick_unit, pick_from_bin, case_break_lpn, case_break_loose_bin, case_break_pick_task_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)
+			pick_unit, pick_from_bin, case_break_lpn, case_break_loose_bin, case_break_pick_task_id, pick_container_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31)
 		ON CONFLICT (id) DO UPDATE SET
 			path_id = $2, cpt = $3, reference = $4, sku = $5, gift_wrap = $6, transfer_ref = $7, work_kind = $8, site_id = $9, quantity = $10, state = $11, released_at = $12, completed_at = $13, line_no = $14,
 			relocation_plan_id = $15, relocation_move_seq = $16, relocation_kind = $17, from_slot = $18, to_slot = $19, blocked_by = $20, cancelled_at = $21,
 			replenishment_request_id = $22, replenishment_from_bin = $23, replenishment_to_bin = $24, replenishment_priority = $25,
-			pick_unit = $26, pick_from_bin = $27, case_break_lpn = $28, case_break_loose_bin = $29, case_break_pick_task_id = $30
+			pick_unit = $26, pick_from_bin = $27, case_break_lpn = $28, case_break_loose_bin = $29, case_break_pick_task_id = $30, pick_container_id = $31
 	`, unit.Id(), unit.PathId().String(), unit.CPT().Time(), unit.Reference(), unit.SKU(), unit.GiftWrap(),
 		unit.TransferRef(), unit.WorkKind().String(), unit.SiteId(), unit.Quantity(),
 		unit.State().String(), unit.ReleasedAt(), unit.CompletedAt(), lineNoToColumn(unit.LineNo()),
 		move.PlanId, move.MoveSeq, move.Kind.String(), move.FromSlot, move.ToSlot, unit.BlockedBy(), unit.CancelledAt(),
 		repl.RequestId, repl.FromBin, repl.ToBin, repl.Priority.String(),
-		pick.Unit.String(), pick.FromBin, brk.LPN, brk.LooseBin, brk.PickTaskId)
+		pick.Unit.String(), pick.FromBin, brk.LPN, brk.LooseBin, brk.PickTaskId, pick.ContainerID)
 	return err
 }
 
@@ -72,7 +72,7 @@ const workUnitColumns = `id, path_id, cpt, reference, sku, gift_wrap, state, rel
 	transfer_ref, work_kind, site_id, quantity, line_no,
 	relocation_plan_id, relocation_move_seq, relocation_kind, from_slot, to_slot, blocked_by, cancelled_at,
 	replenishment_request_id, replenishment_from_bin, replenishment_to_bin, replenishment_priority,
-	pick_unit, pick_from_bin, case_break_lpn, case_break_loose_bin, case_break_pick_task_id`
+	pick_unit, pick_from_bin, case_break_lpn, case_break_loose_bin, case_break_pick_task_id, pick_container_id`
 
 // workUnitRow is one work_units row as stored.
 type workUnitRow struct {
@@ -92,7 +92,7 @@ type workUnitRow struct {
 	replenishmentToBin, replenishmentPriority    string
 	// pick* and caseBreak* are the ADR-0045 columns; pickUnit / caseBreakLPN
 	// are "" for every unit that is not pack-aware work.
-	pickUnit, pickFromBin                                string
+	pickUnit, pickFromBin, pickContainerId               string
 	caseBreakLPN, caseBreakLooseBin, caseBreakPickTaskId string
 }
 
@@ -101,7 +101,7 @@ func (w *workUnitRow) dest() []any {
 		&w.transferRef, &w.workKind, &w.siteId, &w.quantity, &w.lineNo,
 		&w.relocationPlanId, &w.relocationMoveSeq, &w.relocationKind, &w.fromSlot, &w.toSlot, &w.blockedBy, &w.cancelledAt,
 		&w.replenishmentRequestId, &w.replenishmentFromBin, &w.replenishmentToBin, &w.replenishmentPriority,
-		&w.pickUnit, &w.pickFromBin, &w.caseBreakLPN, &w.caseBreakLooseBin, &w.caseBreakPickTaskId}
+		&w.pickUnit, &w.pickFromBin, &w.caseBreakLPN, &w.caseBreakLooseBin, &w.caseBreakPickTaskId, &w.pickContainerId}
 }
 
 // missingTimestamp reports a Released/Completed/Cancelled row whose
@@ -203,6 +203,9 @@ func packAwareColumns(snap *workunit.Snapshot, row workUnitRow) error {
 	if row.pickUnit != "" {
 		plan, err := workunit.NewPickPlan(row.sku, row.quantity, row.pickUnit, row.pickFromBin)
 		if err != nil {
+			return fmt.Errorf("rehydrate work unit %q: %w", row.id, err)
+		}
+		if plan, err = plan.WithContainerID(row.pickContainerId); err != nil {
 			return fmt.Errorf("rehydrate work unit %q: %w", row.id, err)
 		}
 		snap.Pick = &plan

@@ -131,7 +131,11 @@ removed in stage E: `POST /paths/{pathId}/charge` and `POST /paths/{pathId}/plan
 ### SampleBacklog
 
 - **Trigger**: `GET /paths/{pathId}/telemetry[?cutoffAt=<RFC3339>]` → `200`;
-  MCP tool `get_backlog_telemetry`; MCP resource `telemetry://{pathId}/backlog`.
+  MCP tool `get_backlog_telemetry`. The side-effect-free query half
+  `PeekBacklogTelemetry` serves MCP `peek_backlog_telemetry`, the MCP resource
+  `telemetry://{pathId}/backlog` and the A2A `flow_status` skill, and publishes
+  nothing ([ADR-0055](../adr/0055-cqs-peek-query-tools.md),
+  [ADR-0056](../adr/0056-a2a-flow-status-and-backlog-resource-are-queries.md)).
 - **Inputs**: `pathId`; optional `cutoffAt` (REST only).
 - **Output**: `backlogDepth` (pending), `wip` (released, not completed), `mode`,
   `overAlarmThreshold`; with `cutoffAt` also `remainingCapacityKnown` and
@@ -139,8 +143,8 @@ removed in stage E: `POST /paths/{pathId}/charge` and `POST /paths/{pathId}/plan
 - **Invariants**: the pool exists (`404`); a present-but-empty or malformed
   `cutoffAt` is `400`.
 - **Events**: `BacklogThresholdBreached` whenever the backlog exceeds the
-  alarm threshold (so this read publishes — including through the MCP tool
-  and resource; the tool is therefore annotated non-read-only, destructive,
+  alarm threshold (so this read publishes — including through the MCP tool,
+  which is therefore annotated non-read-only, destructive,
   [ADR-0037](../adr/0037-mcp-annotations-for-event-raising-tools.md));
   `PathCapacityChanged` when `cutoffAt` is supplied
   ([ADR-0018](../adr/0018-path-capacity-changed.md)).
@@ -156,6 +160,25 @@ removed in stage E: `POST /paths/{pathId}/charge` and `POST /paths/{pathId}/plan
   `LaborReassignmentFlagged` with `ReassignLabor` (so the MCP tool is
   annotated non-read-only, destructive,
   [ADR-0037](../adr/0037-mcp-annotations-for-event-raising-tools.md)).
+
+### SampleFlowSignals (owner-side sampler)
+
+- **Trigger**: none from outside. `schedule.FlowSampler` in `cmd/wes` runs
+  it at start and every `FLOW_SAMPLER_INTERVAL`
+  ([ADR-0057](../adr/0057-owner-side-flow-sampler.md)).
+- **Inputs**: every path that has a work pool (`ports.WorkPoolPaths`), minus
+  the paths whose family the catalogue no longer recognises.
+- **Rule**: the same projection as `SampleBacklog` / `RebalanceDecision`.
+  Each signal goes through a `flowsignal` latch. A signal is raised on the
+  rising edge, and again only after `FLOW_SAMPLER_REASSERT_INTERVAL` while it
+  lasts. A cleared signal re-arms.
+- **Invariants**: per path, one unit of work holds four steps: the latch
+  claim (`FOR UPDATE SKIP LOCKED`), the pool read, the outbox insert and the
+  latch save. So replicas never double-emit, and a failed publish is retried
+  rather than lost. A path sampled less than half an interval ago is skipped.
+- **Events**: `BacklogThresholdBreached`, `PathThrottled`,
+  `LaborReassignmentFlagged`, the same events as the two commands above. The
+  commands keep raising them on every qualifying call (ADR-0037).
 
 ### ConfigurePool
 

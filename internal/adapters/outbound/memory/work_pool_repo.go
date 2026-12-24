@@ -55,6 +55,7 @@ func clonePool(p *release.WorkPool) *release.WorkPool {
 	for _, e := range p.Entries() {
 		_ = cp.RestoreEntry(e.WorkUnitId, e.CPT, e.Released, e.Completed)
 	}
+	_, _ = cp.SetAutomationBindings(p.AutomationBindings())
 	cp.SetVersion(p.Version())
 	return cp
 }

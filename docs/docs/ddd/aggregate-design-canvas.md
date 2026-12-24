@@ -133,10 +133,10 @@ flow-fed only through `ConfigurePool` (W9); an unconfigured path keeps the
 
 | Event | Full CloudEvents type | Raised by |
 |---|---|---|
-| `BacklogThresholdBreached` | `com.warehouse.wes.work-planning.workpool.BacklogThresholdBreached` | `SampleBacklog`, when backlog depth exceeds the alarm threshold |
+| `BacklogThresholdBreached` | `com.warehouse.wes.work-planning.workpool.BacklogThresholdBreached` | `SampleBacklog`, when backlog depth exceeds the alarm threshold; `SampleFlowSignals` (owner-side sampler) on the rising edge ([ADR-0057](../adr/0057-owner-side-flow-sampler.md)) |
 | `PathCapacityChanged` | `com.warehouse.wes.work-planning.workpool.PathCapacityChanged` | `SampleBacklog`, only when `cutoffAt` is supplied ([ADR-0018](../adr/0018-path-capacity-changed.md)) |
-| `PathThrottled` | `com.warehouse.wes.work-planning.workpool.PathThrottled` | `RebalanceDecision` |
-| `LaborReassignmentFlagged` | `com.warehouse.wes.work-planning.workpool.LaborReassignmentFlagged` | `RebalanceDecision` |
+| `PathThrottled` | `com.warehouse.wes.work-planning.workpool.PathThrottled` | `RebalanceDecision`; `SampleFlowSignals` on the rising edge (ADR-0057) |
+| `LaborReassignmentFlagged` | `com.warehouse.wes.work-planning.workpool.LaborReassignmentFlagged` | `RebalanceDecision`; `SampleFlowSignals` on the rising edge (ADR-0057) |
 | `RateDeviationDetected` | `com.warehouse.wes.work-planning.workpool.RateDeviationDetected` | **reserved — declared for a future detection rule, not emitted** (decided 2026-10-06; [ADR-0020](../adr/0020-flowfed-path-observed-throughput-signal.md) defers it) |
 
 `WorkUnitCreated` and `WorkReleased` are raised in the same use cases that

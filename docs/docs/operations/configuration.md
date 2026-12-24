@@ -61,6 +61,10 @@ API-key, token or scope variable to set.
 | `RELOCATION_CPT_HORIZON` | `24h` | no | Go duration added to a slot plan's `approved_at` to give its RELOCATE work units their CPT ([ADR-0040](../adr/0040-slot-plan-relocation-work.md)). A malformed or non-positive value falls back to `24h`. Chart value `config.relocationCptHorizon`. | `cmd/wes/config.go` |
 | `REPLENISHMENT_MODE` | `kafka` | no | Unset or `kafka`: the `ReplenishmentRequested`/`ReplenishmentCancelled` consumer that plans REPLENISH work always runs ([ADR-0042](../adr/0042-pick-face-replenishment-work.md)). `permissive`, `off` and any other value fail the boot with `REPLENISHMENT_MODE=... is not supported`. | `cmd/wes/replenishment.go` |
 | `REPLENISHMENT_CONSUMER_GROUP` | *(none)* | **yes** | The STABLE consumer group every replica shares for `warehouse.pick-face-replenishment.events`. Missing is the boot error `REPLENISHMENT_CONSUMER_GROUP is required`. | `cmd/wes/replenishment.go` |
+| `AUTOMATION_CAPACITY_MODE` | `off` | no | ADR-0052, OPT-IN. `off`: no consumer starts, no table is read, release is byte-identical. `observe`: the `SubsystemCapacityChanged` consumer fills `automation_capacity` and `release_automation_would_hold_total` counts what `enforce` would refuse; nothing is refused. `enforce`: a pool whose `automationBindings` name an `UNAVAILABLE` (or saturated) subsystem answers `409 automation-capacity-held`. Anything else is a boot error naming the variable. Read by `cmd/wes`, `cmd/mcp` and `cmd/a2a`. | `internal/automationenv` |
+| `AUTOMATION_CAPACITY_CONSUMER_GROUP` | *(none)* | when the mode is not `off` | The STABLE consumer group every replica shares for `warehouse.material-flow-control.events` (api only). Missing in `observe`/`enforce` is the boot error `AUTOMATION_CAPACITY_CONSUMER_GROUP is required`. | `cmd/wes/automation.go` |
+| `AUTOMATION_OPEN_WORK_FACTOR` | `0` | no | Saturation multiple: an `AMR_FLEET`/`ASRS` binding holds when `open_work > factor × units_available`, a `STATION` binding when `queue_depth > factor × max(buffer_limit, 1)`. `0` turns the saturation rule off (only `UNAVAILABLE` holds) until measured data gives a multiple. A negative or non-numeric value is a boot error. | `internal/automationenv` |
+| `PICK_SOURCE_MODE` | `slotplan` | no | ADR-0053, OPT-IN. `slotplan`: today's behaviour, order units carry no pick plan and `OrderAllocated`'s `lines[].allocations` are ignored. `allocation`: a line with exactly one allocation gets an EACH pick plan (`from_bin` = the allocation's bin) and `WorkReleased.data.pick.container_id` is published; a line with several or no allocations keeps today's unit and counts `pick_allocation_split_total` / `pick_allocation_missing_total`. Anything else is a boot error. Read by `cmd/wes` only. | `cmd/wes/pick_source.go` |
 | `REPLENISHMENT_CPT_HORIZON` | `8h` | no | Go duration added to a NORMAL request's `requested_at` to give its REPLENISH work unit its CPT. A malformed or non-positive value falls back to `8h`. | `cmd/wes/replenishment.go` |
 | `REPLENISHMENT_URGENT_CPT_HORIZON` | `1h` | no | Same for an URGENT request (the front band); capped at the normal horizon. A malformed or non-positive value falls back to `1h`. | `cmd/wes/replenishment.go` |
 
@@ -94,6 +98,19 @@ runs in every process, because `DATABASE_URL` is mandatory.
 | `HOUSEKEEPING_INTERVAL` | `1h` | no | Time between sweeps (the first sweep runs at startup). Malformed or non-positive falls back to `1h`. | `cmd/wes/housekeeper.go:23` |
 | `IDEMPOTENCY_KEY_TTL` | `24h` | no | Age after which `idempotency_keys` rows are deleted. An explicit `0` (or `0s`) **disables** this sweep; malformed or negative falls back to `24h`. | `cmd/wes/housekeeper.go:24` |
 | `OUTBOX_RETENTION` | `168h` (7 days) | no | Age, measured from `published_at`, after which **published** `outbox_events` rows are deleted. Unpublished rows are never deleted. `0` disables; malformed or negative falls back to `168h`. | `cmd/wes/housekeeper.go:25` |
+
+### Owner-side flow sampler
+
+The flow sampler ([ADR-0057](../adr/0057-owner-side-flow-sampler.md)) runs in
+every `cmd/wes` replica. It samples every pooled path of an active family and
+raises `BacklogThresholdBreached`, `PathThrottled` and
+`LaborReassignmentFlagged` itself, edge-triggered. Replicas never double-emit.
+The chart renders both variables into the api ConfigMap.
+
+| Variable | Default | Required | Meaning | Read in |
+|---|---|---|---|---|
+| `FLOW_SAMPLER_INTERVAL` | `30s` | no | Time between sampling passes (the first runs at startup). An explicit `0` turns the sampler **off**, and the events then come only from callers of the `get_*` / REST commands. Malformed or negative falls back to `30s`. Chart: `config.flowSamplerInterval`. | `cmd/wes/flowsampler.go` |
+| `FLOW_SAMPLER_REASSERT_INTERVAL` | `15m` | no | Raise a signal that is **still** active again after this long since its last raise. `0` = rising edge only. Malformed or negative falls back to `15m`. Chart: `config.flowSamplerReassertInterval`. | `cmd/wes/flowsampler.go` |
 
 ### HTTP edge and telemetry
 
@@ -219,7 +236,7 @@ address. `charts/wes-work-planning/tests/render_test.sh` (CI job
 | `analytics.database.*` (secret keys `ANALYTICS_DATABASE_URL`, `ANALYTICS_READER_DATABASE_URL`) | `ANALYTICS_DATABASE_URL` | projector (writer key), reports (reader key) |
 | `extraEnv` | everything else (`PATH_CATALOGUE_SOURCE`, `OUTBOX_RELAY_INTERVAL`, housekeeping, `CORS_ALLOWED_ORIGINS`) | api |
 
-In the kind cluster, warehouse-infra's `terraform/locals.tf` adds
+In the k3s cluster, warehouse-infra's `terraform/locals.tf` adds
 `PRODUCT_CLASSIFICATION_MODE=kafka` and
 `PRODUCT_CLASSIFICATION_CONSUMER_GROUP=wes-work-planning-product-classification`
 to the api container, and `PRODUCT_CLASSIFICATION_MODE=kafka` to the MCP

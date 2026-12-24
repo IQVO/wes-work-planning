@@ -146,6 +146,11 @@ func pickData(unit *workunit.WorkUnit) map[string]any {
 	if plan.FromBin != "" {
 		out["from_bin"] = plan.FromBin
 	}
+	// ADR-0053: the container (tote) the pick is taken from, only for a
+	// single-tote line sourced from the allocation; absent otherwise.
+	if plan.ContainerID != "" {
+		out["container_id"] = plan.ContainerID
+	}
 	return out
 }
 

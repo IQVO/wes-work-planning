@@ -100,6 +100,44 @@ Feature: MCP tool behavioral evals
     When I call the tool "get_rebalance_recommendation" with argument "pathId" = "no-such-path"
     Then the tool call reports a problem mentioning "not found"
 
+  Scenario: Peeking an over-threshold flow-fed path reports it without breaching
+    peek_backlog_telemetry is the side-effect-free query half of
+    get_backlog_telemetry (ADR-0055): the same read model, no event.
+    When I call the tool "peek_backlog_telemetry" with argument "pathId" = "pack-a"
+    Then the tool call succeeds
+    And the structured result field "mode" is "FlowFed"
+    And the structured result field "backlogDepth" is 5
+    And the structured result field "overAlarmThreshold" is true
+    And the domain event "BacklogThresholdBreached" was not published
+
+  Scenario: Peeking a healthy release-fed path reports its backlog and WIP
+    When I call the tool "peek_backlog_telemetry" with argument "pathId" = "pick-a"
+    Then the tool call succeeds
+    And the structured result field "pathId" is "pick-a"
+    And the structured result field "backlogDepth" is 2
+    And the structured result field "wip" is 0
+    And the structured result field "mode" is "ReleaseFed"
+    And the structured result field "overAlarmThreshold" is false
+
+  Scenario: Peeking the rebalance of an over-threshold flow-fed path proposes a throttle without publishing
+    When I call the tool "peek_rebalance_recommendation" with argument "pathId" = "pack-a"
+    Then the tool call succeeds
+    And the structured result field "action" is "ThrottleUpstream"
+    And the domain event "PathThrottled" was not published
+
+  Scenario: Peeking the rebalance of a saturated release-fed path proposes labor reassignment without publishing
+    When I call the tool "peek_rebalance_recommendation" with argument "pathId" = "sat-a"
+    Then the tool call succeeds
+    And the structured result field "action" is "ReassignLabor"
+    And the structured result field "wip" is 1
+    And the domain event "LaborReassignmentFlagged" was not published
+
+  Scenario: Peeking an unknown path is a clean tool error
+    When I call the tool "peek_backlog_telemetry" with argument "pathId" = "no-such-path"
+    Then the tool call reports a problem mentioning "not found"
+    When I call the tool "peek_rebalance_recommendation" with argument "pathId" = ""
+    Then the tool call reports a problem mentioning "pathId"
+
   Scenario: Releasing admits the earliest-CPT unit and shifts the read model
     When I call the tool "release_next_work" with argument "pathId" = "pick-a"
     Then the tool call succeeds

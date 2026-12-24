@@ -55,6 +55,7 @@ func statusFor(err error) int {
 	case errors.Is(err, ports.ErrNotFound):
 		return http.StatusNotFound
 	case errors.Is(err, release.ErrWIPLimitReached),
+		errors.Is(err, release.ErrAutomationHeld),
 		errors.Is(err, ports.ErrConcurrentModification),
 		errors.Is(err, release.ErrAlreadyReleased),
 		errors.Is(err, release.ErrDuplicateEntry),
@@ -75,6 +76,7 @@ func statusFor(err error) int {
 		errors.Is(err, workunit.ErrInvalidCaseBreak),
 		errors.Is(err, pickload.ErrInvalidQuantity),
 		errors.Is(err, release.ErrInvalidWIPLimit),
+		errors.Is(err, release.ErrInvalidAutomationBinding),
 		errors.Is(err, release.ErrUnknownFeedMode),
 		errors.Is(err, release.ErrUnknownEntry):
 		return http.StatusBadRequest
@@ -120,13 +122,14 @@ var problemCatalog = []problemCategory{
 	{ports.ErrNotFound, "not-found", "Resource not found", classRetryable},
 	{ports.ErrConcurrentModification, "concurrent-modification", "The work pool was modified concurrently; retry the request", classRetryable},
 	{release.ErrWIPLimitReached, "wip-limit-reached", "Release-fed pool WIP limit reached", classRetryable},
-	{release.ErrAlreadyReleased, "work-pool-entry-already-released", "Work pool entry already released", classRetryable},
-	{release.ErrDuplicateEntry, "work-unit-already-enqueued", "Work unit already enqueued in this pool", classRetryable},
+	{release.ErrAutomationHeld, "automation-capacity-held", "Pool held by its automation subsystem", classRetryable},
+	{release.ErrAlreadyReleased, "work-pool-entry-already-released", "Work pool entry already released", classFinal},
+	{release.ErrDuplicateEntry, "work-unit-already-enqueued", "Work unit already enqueued in this pool", classFinal},
 	{release.ErrEmptyPool, "work-pool-empty", "Work pool is empty", classRetryable},
-	{workunit.ErrAlreadyReleased, "work-unit-already-released", "Work unit already released", classRetryable},
-	{workunit.ErrAlreadyCompleted, "work-unit-already-completed", "Work unit already completed", classRetryable},
+	{workunit.ErrAlreadyReleased, "work-unit-already-released", "Work unit already released", classFinal},
+	{workunit.ErrAlreadyCompleted, "work-unit-already-completed", "Work unit already completed", classFinal},
 	{workunit.ErrNotReleased, "work-unit-not-released", "Work unit not released", classRetryable},
-	{workunit.ErrCancelled, "work-unit-cancelled", "Work unit cancelled", classRetryable},
+	{workunit.ErrCancelled, "work-unit-cancelled", "Work unit cancelled", classFinal},
 	{shared.ErrInvalidQuantity, "invalid-quantity", "Invalid quantity", classFinal},
 	{shared.ErrInvalidPathId, "invalid-path-id", "Invalid path id", classFinal},
 	{pathcatalog.ErrUnknownPath, "unknown-path-id", "Unrecognized process-path id", classRetryable},
@@ -141,6 +144,7 @@ var problemCatalog = []problemCategory{
 	{pickload.ErrNotCaseMultiple, "quantity-not-case-multiple", "Quantity is not a whole number of cases", classRetryable},
 	{release.ErrUnknownEntry, "work-pool-entry-not-found", "Work unit not found in this pool", classRetryable},
 	{release.ErrInvalidWIPLimit, "invalid-wip-limit", "Invalid WIP limit", classFinal},
+	{release.ErrInvalidAutomationBinding, "invalid-automation-binding", "Invalid automation binding", classFinal},
 	{release.ErrUnknownFeedMode, "unknown-feed-mode", "Unknown work pool feed mode", classFinal},
 }
 

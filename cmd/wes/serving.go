@@ -13,13 +13,16 @@ import (
 
 	inboundhttp "github.com/claudioed/wes-work-planning/internal/adapters/inbound/http"
 	inboundkafka "github.com/claudioed/wes-work-planning/internal/adapters/inbound/kafka"
+	"github.com/claudioed/wes-work-planning/internal/adapters/inbound/schedule"
 	"github.com/claudioed/wes-work-planning/internal/adapters/kafka/cloudevents"
 	outboundkafka "github.com/claudioed/wes-work-planning/internal/adapters/outbound/kafka"
 	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/kafkacatalog"
 	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/postgres"
 	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/system"
+	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/telemetry"
 	"github.com/claudioed/wes-work-planning/internal/application/ports"
 	"github.com/claudioed/wes-work-planning/internal/application/usecases"
+	"github.com/claudioed/wes-work-planning/internal/automationenv"
 )
 
 // serving groups everything the process needs from the moment the HTTP
@@ -58,6 +61,16 @@ type serving struct {
 	// set while the pack-level consumer runs.
 	packViewGroupID string
 	stopPackLevel   func(ctx context.Context)
+	// automation is what AUTOMATION_CAPACITY_MODE selected (ADR-0052);
+	// stopAutomation is set while its consumer runs (never when off).
+	automation     automationenv.Settings
+	stopAutomation func(ctx context.Context)
+	// pickSource is what PICK_SOURCE_MODE selected (ADR-0053).
+	pickSource usecases.PickSourceMode
+	// flowSampler raises the flow alarms with no caller (ADR-0057); nil when
+	// FLOW_SAMPLER_INTERVAL=0. stopFlowSampler is set while it runs.
+	flowSampler     *schedule.FlowSampler
+	stopFlowSampler func(ctx context.Context)
 }
 
 // servingDeps is everything run() has wired by the time it can build the
@@ -73,14 +86,17 @@ type servingDeps struct {
 	cancelCatalogueConsumer context.CancelFunc
 	classification          classificationWiring
 	replenishment           replenishmentWiring
+	automation              automationenv.Settings
+	pickSource              usecases.PickSourceMode
 	packViewGroupID         string
+	flowSampler             *schedule.FlowSampler
 }
 
 // newServing builds the HTTP handlers, the server, and the serving group
 // over already-wired adapters.
 func newServing(d servingDeps) *serving {
 	clock := system.Clock{}
-	handlers := newHandlers(d.repos, d.publisher, clock, d.catalogue, d.classification.lookup, d.cfg.kafkaBrokers)
+	handlers := newHandlers(d.repos, d.publisher, clock, d.catalogue, d.classification.lookup, d.cfg.kafkaBrokers, d.automation)
 
 	server := &http.Server{
 		Addr:              d.cfg.httpAddr,
@@ -107,7 +123,10 @@ func newServing(d servingDeps) *serving {
 		kafkaCatalogue:          d.kafkaCatalogue,
 		classification:          d.classification,
 		replenishment:           d.replenishment,
+		automation:              d.automation,
+		pickSource:              d.pickSource,
 		packViewGroupID:         d.packViewGroupID,
+		flowSampler:             d.flowSampler,
 	}
 }
 
@@ -153,6 +172,12 @@ func (s *serving) run(ctx context.Context) error {
 	// in main never races an in-flight sweep.
 	defer s.startHousekeeper()()
 
+	// The owner-side flow sampler (ADR-0057) raises the flow alarms through
+	// the outbox the relay above drains; gracefulShutdown stops it before the
+	// relay's final pass, and this defer waits for it on any other exit.
+	s.stopFlowSampler = s.startFlowSampler()
+	defer s.stopFlowSampler(context.Background())
+
 	consumerCtx, cancelConsumer := context.WithCancel(context.Background())
 	defer cancelConsumer()
 	consumer, consumerDone := s.startConsumer(consumerCtx)
@@ -166,6 +191,11 @@ func (s *serving) run(ctx context.Context) error {
 	// REPLENISH work; always on (ADR-0044).
 	s.startReplenishmentConsumer()
 	defer s.stopReplenishmentConsumerBounded()
+
+	// The SubsystemCapacityChanged consumer (ADR-0052) feeds the automation
+	// capacity read model; opt-in, started only for observe or enforce.
+	s.startAutomationCapacityConsumer()
+	defer s.stopAutomationCapacityConsumerBounded()
 
 	// The ProductPackLevelDeclared/Retired/Measured consumer (ADR-0045) feeds
 	// the local pack-level copy; always on (ADR-0044).
@@ -278,7 +308,10 @@ func (s *serving) newInboundConsumer(groupID string) *inboundkafka.Consumer {
 	observeLabor := usecases.NewObserveLaborPlan(s.repos.laborPlanViews, s.repos.processedEvts).WithUnitOfWork(s.repos.uow)
 	observeInventory := usecases.NewObserveInventoryChange(s.repos.inventoryViews, s.repos.processedEvts).WithUnitOfWork(s.repos.uow)
 	applyTaskCompleted := usecases.NewApplyTaskCompleted(s.recordCompletion, s.repos.processedEvts).WithUnitOfWork(s.repos.uow)
-	applyOrderAllocated := usecases.NewApplyOrderAllocated(s.enqueueWorkUnit, s.repos.processedEvts, s.catalogue).WithUnitOfWork(s.repos.uow)
+	applyOrderAllocated := usecases.NewApplyOrderAllocated(s.enqueueWorkUnit, s.repos.processedEvts, s.catalogue).WithUnitOfWork(s.repos.uow).WithPickSource(s.pickSource)
+	if s.pickSource == usecases.PickSourceAllocation {
+		applyOrderAllocated.WithPickSourceMetrics(telemetry.NewPickSourceMetrics())
+	}
 	applyWorkDemandReleased := usecases.NewApplyWorkDemandReleased(s.enqueueWorkUnit, s.repos.processedEvts, s.catalogue).WithUnitOfWork(s.repos.uow)
 	// ADR-0040: SlotPlanApproved -> sequenced RELOCATE work units.
 	applySlotPlanApproved := usecases.NewApplySlotPlanApproved(s.repos.workUnits, s.repos.relocations, s.repos.pools, s.repos.slotPlans,
@@ -306,6 +339,11 @@ func (s *serving) gracefulShutdown(cancelConsumer context.CancelFunc, consumer *
 	s.handlers.Readiness.SetNotReady()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	// No new flow sample starts (ADR-0057); the path in flight commits before
+	// the relay's final pass below.
+	if s.stopFlowSampler != nil {
+		s.stopFlowSampler(ctx)
+	}
 	cancelConsumer()
 	waitDone(ctx, s.logger, "kafka consumer", consumerDone)
 	if consumer != nil {
@@ -313,6 +351,7 @@ func (s *serving) gracefulShutdown(cancelConsumer context.CancelFunc, consumer *
 	}
 	s.stopClassificationConsumer(ctx)
 	s.stopReplenishmentConsumer(ctx)
+	s.stopAutomationCapacityConsumer(ctx)
 	s.stopPackLevelConsumer(ctx)
 	s.cancelCatalogueConsumer()
 	if s.kafkaCatalogue != nil {

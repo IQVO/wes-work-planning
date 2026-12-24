@@ -76,6 +76,7 @@ spec:
               value: {{ .Values.mcp.eventPublisher | default .Values.config.eventPublisher | quote }}
             - name: KAFKA_BROKERS
               value: {{ .Values.kafka.brokers | quote }}
+            {{- include "wes-work-planning.automationEnv" . | nindent 12 }}
             {{- if .Values.mcp.reportsBaseUrl }}
             - name: REPORTS_BASE_URL
               value: {{ .Values.mcp.reportsBaseUrl | quote }}

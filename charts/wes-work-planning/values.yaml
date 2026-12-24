@@ -221,6 +221,24 @@ config:
   # pack-level consumer (pack-aware work, ADR-0045). Must differ from the
   # classification group.
   packViewConsumerGroup: "wes-work-planning-pack-view"
+  # ADR-0052: release against automation capacity (material-flow-control's
+  # SubsystemCapacityChanged). OPT-IN: "off" (default) starts no consumer and
+  # leaves release byte-identical; "observe" fills the read model and counts
+  # what "enforce" would refuse; "enforce" answers 409 automation-capacity-held
+  # for a pool bound to an UNAVAILABLE or saturated subsystem. The group is the
+  # api-only STABLE group of the consumer (used only when the mode is not off);
+  # the factor is the open-work multiple of units available that saturates an
+  # AMR fleet / AS/RS (0 = saturation rule off, only UNAVAILABLE holds).
+  automationCapacityMode: "off"
+  automationCapacityConsumerGroup: "wes-work-planning-automation-capacity"
+  automationOpenWorkFactor: "0"
+  # ADR-0053: where an order line's pick plan comes from. OPT-IN: "slotplan"
+  # (default) is today's behaviour (the unit carries no pick plan, the event's
+  # lines[].allocations are ignored); "allocation" builds a pick plan from a
+  # line with EXACTLY ONE allocation (from_bin = its bin, container_id = its
+  # tote) and publishes pick.container_id. Needs order-management's
+  # ALLOCATION_DETAIL_MODE=on. Read by the api binary only.
+  pickSourceMode: "slotplan"
   # Outbox relay attempt cap (ADR-0039); OUTBOX_MAX_ATTEMPTS. A row that has
   # failed this many sends is excluded from the relay's claims and logged at
   # ERROR (it stays in outbox_events; re-arm it with attempts = 0, see the
@@ -232,6 +250,17 @@ config:
   # duration, which orders it against other RELOCATE work in the pool.
   # Malformed or non-positive falls back to 24h.
   relocationCptHorizon: "24h"
+  # ADR-0057: the owner-side flow sampler. cmd/wes (every replica) samples
+  # every pooled path of an active family and raises BacklogThresholdBreached,
+  # PathThrottled and LaborReassignmentFlagged itself, edge-triggered; replicas
+  # never double-emit (per-path SKIP LOCKED claim + latch, same transaction as
+  # the outbox rows). FLOW_SAMPLER_INTERVAL: Go duration between passes;
+  # "0" turns the sampler off (the events then come only from callers of the
+  # get_*/REST commands). FLOW_SAMPLER_REASSERT_INTERVAL: raise a signal that
+  # is STILL active again after this long; "0" = rising edge only. Malformed
+  # or negative values fall back to the defaults below (the binary's own).
+  flowSamplerInterval: "30s"
+  flowSamplerReassertInterval: "15m"
 
 database:
   # REQUIRED (one of url / existingSecret): DATABASE_URL is mandatory.
@@ -416,12 +445,16 @@ mcp:
   # analytics.enabled=true (and register no report tool otherwise).
   reportsBaseUrl: ""
   # Extra environment variables for the MCP container only.
-  # Kong exposure of the MCP server (mcp-route.yaml): host path
+  # Agent Router exposure of the MCP server (mcp-route.yaml): host path
   # /api/mcp/<context> rewritten to /mcp. Off by default; warehouse-infra
   # turns it on with the real parentRefs and path.
   route:
     enabled: false
     path: "/api/mcp/wes-work-planning"
+    # Route timeout (HTTPRoute rule timeouts.request). "0s" disables it: Envoy's 15s
+    # default would cut MCP Streamable HTTP responses that stream over SSE.
+    timeouts:
+      request: "0s"
     parentRefs:
       - name: ""
         namespace: ""
@@ -448,7 +481,7 @@ a2a:
   httpAddr: ":8093"
   # Absolute URL advertised on the Agent Card. Empty defaults to this
   # release's in-cluster Service DNS (http://<release>-a2a.<ns>.svc.cluster.local:8093/);
-  # warehouse-infra can override it with the Kong path when the agent must be
+  # warehouse-infra can override it with the Agent Router path when the agent must be
   # reachable off-cluster.
   agentUrl: ""
   # Event publisher for events raised by A2A skills (release_next_work ...).
@@ -460,13 +493,17 @@ a2a:
     type: ClusterIP
     port: 8093
     targetPort: 8093
-  # Kong exposure of the A2A agent (a2a-route.yaml): host path
+  # Agent Router exposure of the A2A agent (a2a-route.yaml): host path
   # /api/a2a/<context> rewritten to / (JSON-RPC root; the well-known agent
   # card stays reachable under the same prefix). Off by default;
   # warehouse-infra turns it on with the real parentRefs and path.
   route:
     enabled: false
     path: "/api/a2a/wes-work-planning"
+    # Route timeout (HTTPRoute rule timeouts.request). "0s" disables it: Envoy's 15s
+    # default would cut long A2A calls and streamed (SSE) responses.
+    timeouts:
+      request: "0s"
     parentRefs:
       - name: ""
         namespace: ""

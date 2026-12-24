@@ -19,6 +19,9 @@ type ReleaseNextWork struct {
 	policy    release.ReleasePolicy
 	metrics   ports.ReleaseMetrics
 	uow       ports.UnitOfWork
+	// automation is nil unless ADR-0052's AUTOMATION_CAPACITY_MODE is
+	// observe or enforce: nil keeps release exactly as before.
+	automation *automationGate
 }
 
 func NewReleaseNextWork(pools ports.WorkPoolRepo, workUnits ports.WorkUnitRepo, publisher ports.EventPublisher, clock ports.Clock) *ReleaseNextWork {
@@ -84,6 +87,9 @@ func (uc *ReleaseNextWork) Execute(ctx context.Context, req ReleaseNextWorkReque
 func (uc *ReleaseNextWork) releaseOnce(ctx context.Context, req ReleaseNextWorkRequest) (*workunit.WorkUnit, error) {
 	pool, err := uc.pools.FindByPathId(ctx, req.PathId)
 	if err != nil {
+		return nil, err
+	}
+	if err := uc.checkAutomation(ctx, pool); err != nil {
 		return nil, err
 	}
 	unit, err := uc.nextReleasableUnit(ctx, pool)

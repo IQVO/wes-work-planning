@@ -216,6 +216,32 @@ channels:
           - $ref: "#/components/messages/LocationSlotRegistered"
           - $ref: "#/components/messages/LocationSlotDecommissioned"
 
+  warehouse.order-management.events:
+    description: |
+      order-management's integration topic. This service consumes ONLY
+      `SiteSkuDemandChanged` (ADR 0015; the PII-free demand projection of its
+      ADR 0035, amended by its ADR 0044), keyed
+      `<source_order_id>/line/<line_no>` so one line's demand stream is totally
+      ordered on its own partition, under a stable consumer group read from env
+      `DEMAND_CONSUMER_GROUP` when `DEMAND_MODE=kafka`. Every other type on the
+      topic (OrderAllocated, OrderPartiallyAllocated, OrderRepromised, anything
+      future) is ignored.
+    publish:
+      operationId: consumeOrderManagementDemandEvents
+      summary: Consume the site/SKU demand projection.
+      description: |
+        Each fact feeds the `site_sku_demand_lines` copy and appends its signed
+        delta (`+demanded_units` for ACTIVE, `-demanded_units` for REMOVED) to
+        `site_sku_demand_history`: the rolling demand rate a DEMAND_COVER
+        policy is sized from is the net history sum over its trailing
+        `demandWindowDays`, clamped at 0 (ADR 0015). The CloudEvents `id` claim
+        and the effect commit in one transaction; the offset is committed
+        afterwards, so a line's facts apply in emission order.
+      tags:
+        - name: consumed
+      message:
+        $ref: "#/components/messages/SiteSkuDemandChanged"
+
 components:
   messages:
     ReplenishmentRequested:
@@ -358,6 +384,28 @@ components:
               multiple: 6
               version: 1
               declared_at: "2026-10-17T09:00:00Z"
+        - name: declaredDemandCover
+          summary: SKU-2 at WH1 declared a DEMAND_COVER policy of 3 days of cover over a 7-day window (ADR 0015).
+          payload:
+            specversion: "1.0"
+            id: "4c2b1a0f-8d7c-4b6a-a594-837261504f3e"
+            source: "/warehouse/pick-face-replenishment"
+            type: "com.warehouse.wms.pick-face-replenishment.policy.ReplenishmentPolicyDeclared"
+            subject: "WH1/SKU-2"
+            time: "2026-11-28T09:00:00Z"
+            datacontenttype: "application/json"
+            dataschema: "urn:warehouse:pick-face-replenishment:analytics:ReplenishmentPolicyDeclared:v1"
+            data:
+              site_id: "WH1"
+              sku: "SKU-2"
+              min_qty: 0
+              max_qty: 1
+              multiple: 1
+              kind: "DEMAND_COVER"
+              target_days_of_cover: 3
+              demand_window_days: 7
+              version: 1
+              declared_at: "2026-11-28T09:00:00Z"
 
     ReplenishmentRequestedAnalytics:
       name: ReplenishmentRequested
@@ -452,6 +500,71 @@ components:
               sku: "SKU-1"
               reason: "ASSIGNMENT_CHANGED"
               cancelled_at: "2026-10-17T09:50:00Z"
+
+    SiteSkuDemandChanged:
+      name: SiteSkuDemandChanged
+      title: SiteSkuDemandChanged (consumed, order-management)
+      summary: One source order line's site/SKU demand became ACTIVE or REMOVED.
+      description: |
+        order-management's PII-free demand projection (its ADR 0035, amended by
+        its ADR 0044), restated here independently — never imported from its
+        code. `type` =
+        `com.warehouse.wes.order-management.siteskudemand.SiteSkuDemandChanged`,
+        source `/warehouse/order-management`, dataschema
+        `urn:warehouse:order-management:events:SiteSkuDemandChanged:v1`.
+        Subject and Kafka key = `<source_order_id>/line/<line_no>` — the LINE is
+        the stream identity, so one line's demand history is totally ordered on
+        its own partition. `state` is `ACTIVE` (the line's demand exists at the
+        site) or `REMOVED` (a cancellation took it away; `demanded_units`
+        repeats the quantity it removes). `due_at` is the line's promise-group
+        cutoff, else the order-level promise date. The consumer reads every
+        field; no customer PII ever appears on this event.
+      contentType: application/cloudevents+json
+      tags:
+        - name: consumed
+      payload:
+        $ref: "#/components/schemas/SiteSkuDemandChangedEvent"
+      examples:
+        - name: active
+          summary: A line's demand becomes ACTIVE at the site.
+          payload:
+            specversion: "1.0"
+            id: "7c2d9e1f-3a4b-4c5d-8e9f-0a1b2c3d4e5f"
+            source: "/warehouse/order-management"
+            type: "com.warehouse.wes.order-management.siteskudemand.SiteSkuDemandChanged"
+            subject: "ord-7c9e6679-7d5a-4b37-b2f1-93b0c4a1d8f2/line/3"
+            time: "2026-11-28T12:00:00Z"
+            datacontenttype: "application/json"
+            dataschema: "urn:warehouse:order-management:events:SiteSkuDemandChanged:v1"
+            data:
+              source_order_id: "ord-7c9e6679-7d5a-4b37-b2f1-93b0c4a1d8f2"
+              line_no: 3
+              site_id: "WH2"
+              sku: "SKU-1"
+              demanded_units: 7
+              due_at: "2026-11-30T18:00:00Z"
+              state: "ACTIVE"
+              assignment_version: "static-site-v1"
+        - name: removed
+          summary: A cancellation removes the line's demand at the site.
+          payload:
+            specversion: "1.0"
+            id: "8d3e0f2a-4b5c-4d6e-9f0a-1b2c3d4e5f6a"
+            source: "/warehouse/order-management"
+            type: "com.warehouse.wes.order-management.siteskudemand.SiteSkuDemandChanged"
+            subject: "ord-7c9e6679-7d5a-4b37-b2f1-93b0c4a1d8f2/line/3"
+            time: "2026-11-28T15:30:00Z"
+            datacontenttype: "application/json"
+            dataschema: "urn:warehouse:order-management:events:SiteSkuDemandChanged:v1"
+            data:
+              source_order_id: "ord-7c9e6679-7d5a-4b37-b2f1-93b0c4a1d8f2"
+              line_no: 3
+              site_id: "WH2"
+              sku: "SKU-1"
+              demanded_units: 7
+              due_at: "2026-11-30T18:00:00Z"
+              state: "REMOVED"
+              assignment_version: "static-site-v1"
 
     BinStockLevelChanged:
       name: BinStockLevelChanged
@@ -830,8 +943,29 @@ components:
                 max_qty: { type: integer, minimum: 1 }
                 multiple: { type: integer, minimum: 1 }
                 multiple_source: { type: string, enum: [DECLARED, PACK_DERIVED], description: "Optional; absent on facts that do not say." }
+                kind: { type: string, enum: [MIN_MAX, DEMAND_COVER], description: "The policy's rule (ADR 0015). Optional; absent on a MIN_MAX declaration, whose payload is byte-identical to before ADR 0015." }
+                target_days_of_cover: { type: integer, minimum: 1, description: "DEMAND_COVER parameter (ADR 0015): days of forward cover to hold at the pick face. Present only when kind is DEMAND_COVER; default 3." }
+                demand_window_days: { type: integer, minimum: 1, description: "DEMAND_COVER parameter (ADR 0015): trailing window the demand rate is derived over. Present only when kind is DEMAND_COVER; default 7." }
                 version: { type: integer, minimum: 1 }
                 declared_at: { type: string, format: date-time }
+
+    SiteSkuDemandChangedEvent:
+      allOf:
+        - $ref: "#/components/schemas/CloudEventEnvelope"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [source_order_id, line_no, site_id, sku, demanded_units, due_at, state, assignment_version]
+              properties:
+                source_order_id: { type: string, description: The order whose line this demand derives from. }
+                line_no: { type: integer, minimum: 1, description: The 1-based line number within the source order. }
+                site_id: { type: string, description: The site the line's demand projects to. }
+                sku: { type: string, description: The line's SKU. }
+                demanded_units: { type: integer, minimum: 1, description: The line's quantity; a REMOVED fact repeats the quantity it removes. }
+                due_at: { type: string, format: date-time, description: The line's promise cutoff, else the order-level promise date. }
+                state: { type: string, enum: [ACTIVE, REMOVED], description: ACTIVE — the demand exists at the site; REMOVED — a cancellation took it away. }
+                assignment_version: { type: string, enum: [static-site-v1, order-site-v1], description: The site-assignment regime that produced the fact (order-management's ADR 0044). }
 
     BinStockLevelChangedEvent:
       allOf:

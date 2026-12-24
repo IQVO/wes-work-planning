@@ -1,3 +1,5 @@
-get_backlog_telemetry	false	true
-get_rebalance_recommendation	false	true
-release_next_work	false	true
+get_backlog_telemetry	false	true	L3
+get_rebalance_recommendation	false	true	L3
+peek_backlog_telemetry	true	false	L1
+peek_rebalance_recommendation	true	false	L2
+release_next_work	false	true	L3

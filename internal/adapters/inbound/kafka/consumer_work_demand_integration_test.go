@@ -70,7 +70,8 @@ func TestConsumer_WorkDemandReleased_CreatesTransferWorkUnitAndPublishesWorkRele
 	})
 
 	integrationPublisher := outboundkafka.NewPublisherWithWriter(&kafkago.Writer{
-		Addr: kafkago.TCP(brokers...), Topic: cloudevents.TopicWorkPlanningEvents,
+		RequiredAcks: kafkago.RequireOne,
+		Addr:         kafkago.TCP(brokers...), Topic: cloudevents.TopicWorkPlanningEvents,
 		AllowAutoTopicCreation: false, Balancer: &kafkago.Hash{}, BatchTimeout: 10 * time.Millisecond,
 	}, workUnits, nil, func() string { return fmt.Sprintf("evt-out-%d", time.Now().UnixNano()) })
 	publisher := postgres.NewOutboxPublisher(pool, integrationPublisher)
@@ -98,7 +99,7 @@ func TestConsumer_WorkDemandReleased_CreatesTransferWorkUnitAndPublishesWorkRele
 	eventId := fmt.Sprintf("evt-demand-itest-%d", suffix)
 	pathIdValue := fmt.Sprintf("pick-demand-%d", suffix)
 
-	demandWriter := &kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: cloudevents.TopicNetworkDemandEvents, AllowAutoTopicCreation: false}
+	demandWriter := &kafkago.Writer{RequiredAcks: kafkago.RequireOne, Addr: kafkago.TCP(brokers...), Topic: cloudevents.TopicNetworkDemandEvents, AllowAutoTopicCreation: false}
 	defer demandWriter.Close()
 	publish := func(id string) {
 		t.Helper()

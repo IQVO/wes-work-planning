@@ -29,6 +29,10 @@ func TestReportsRouter_EmitsOtelchiREDMetrics(t *testing.T) {
 	if rec.Code != stdhttp.StatusOK {
 		t.Fatalf("healthz = %d", rec.Code)
 	}
+	// /healthz is the one route the fleet keeps out of the RED histogram
+	// (kubelet probes would otherwise dominate every panel); a report route
+	// carries the proof that the router still instruments.
+	srv.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(stdhttp.MethodGet, "/reports/throughput/freshness", nil))
 
 	var collected metricdata.ResourceMetrics
 	if err := reader.Collect(context.Background(), &collected); err != nil {

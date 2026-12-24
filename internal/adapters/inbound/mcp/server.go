@@ -12,7 +12,7 @@ func NewServer(deps Deps) *mcp.Server {
 	server := mcp.NewServer(
 		&mcp.Implementation{Name: "wes-work-planning-mcp", Version: "1.0.0"},
 		&mcp.ServerOptions{
-			Instructions: "Flow control for the WES work-planning core: read a process path's live backlog telemetry (depth, WIP, mode, alarm state), read a Drum-Buffer-Rope rebalance recommendation (throttle vs reassign), and release the next priority-ordered work unit into a pool. Start with the balance_flow prompt.",
+			Instructions: "Flow control for the WES work-planning core: read a process path's live backlog telemetry (depth, WIP, mode, alarm state), read a Drum-Buffer-Rope rebalance recommendation (throttle vs reassign), and release the next priority-ordered work unit into a pool. The peek_* tools read without side effects; the get_* telemetry tools publish events. Start with the balance_flow prompt.",
 		},
 	)
 

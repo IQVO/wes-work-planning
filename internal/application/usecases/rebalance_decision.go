@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/claudioed/wes-work-planning/internal/application/ports"
-	"github.com/claudioed/wes-work-planning/internal/domain/release"
 	"github.com/claudioed/wes-work-planning/internal/domain/shared"
 )
 
@@ -73,27 +72,16 @@ func (uc *RebalanceDecision) Execute(ctx context.Context, req RebalanceDecisionR
 		return RebalanceRecommendation{}, err
 	}
 
-	rec := RebalanceRecommendation{
-		PathId:       req.PathId,
-		Action:       NoActionNeeded,
-		BacklogDepth: pool.BacklogDepth(),
-		WIP:          pool.WIP(),
-	}
-
-	now := uc.clock.Now()
+	// The recommendation is the same pure rule PeekRebalanceRecommendation
+	// answers (ADR-0055); only the event below makes this a command.
+	rec := rebalanceRecommendationOf(req.PathId, pool)
 
 	var event shared.DomainEvent
-	switch pool.Mode() {
-	case release.FlowFed:
-		if pool.IsOverAlarmThreshold() {
-			rec.Action = ThrottleUpstream
-			event = shared.NewPathThrottled(req.PathId, now)
-		}
-	case release.ReleaseFed:
-		if pool.WIP() >= pool.WIPLimit() && pool.BacklogDepth() > 0 {
-			rec.Action = ReassignLabor
-			event = shared.NewLaborReassignmentFlagged(req.PathId, now)
-		}
+	if rec.Action == ThrottleUpstream {
+		event = shared.NewPathThrottled(req.PathId, uc.clock.Now())
+	}
+	if rec.Action == ReassignLabor {
+		event = shared.NewLaborReassignmentFlagged(req.PathId, uc.clock.Now())
 	}
 	if event != nil {
 		err := atomically(ctx, uc.uow, func(ctx context.Context) error {

@@ -63,6 +63,15 @@ grep -q 'RELOCATION_CPT_HORIZON: "24h"' <<<"$configmap" || fail "RELOCATION_CPT_
 horizon="$(render --set config.relocationCptHorizon=6h --show-only templates/configmap.yaml)"
 grep -q 'RELOCATION_CPT_HORIZON: "6h"' <<<"$horizon" || fail "config.relocationCptHorizon is not rendered into the ConfigMap"
 
+# ADR-0057: the owner-side flow sampler's cadence reaches cmd/wes through the
+# same ConfigMap, defaulting to the binary's own defaults (30s, 15m); "0" is
+# meaningful for both (sampler off / rising edge only) and must render as is.
+grep -q 'FLOW_SAMPLER_INTERVAL: "30s"' <<<"$configmap" || fail "FLOW_SAMPLER_INTERVAL must default to 30s (ADR-0057)"
+grep -q 'FLOW_SAMPLER_REASSERT_INTERVAL: "15m"' <<<"$configmap" || fail "FLOW_SAMPLER_REASSERT_INTERVAL must default to 15m (ADR-0057)"
+sampler="$(render --set-string config.flowSamplerInterval=0 --set config.flowSamplerReassertInterval=1h --show-only templates/configmap.yaml)"
+grep -q 'FLOW_SAMPLER_INTERVAL: "0"' <<<"$sampler" || fail "config.flowSamplerInterval is not rendered into the ConfigMap"
+grep -q 'FLOW_SAMPLER_REASSERT_INTERVAL: "1h"' <<<"$sampler" || fail "config.flowSamplerReassertInterval is not rendered into the ConfigMap"
+
 # The other workloads read their own explicit env and must NOT inherit the
 # api's HTTP_ADDR (reports would bind :8080) or anything else from it.
 for template in reports-deployment.yaml projector-deployment.yaml mcp-deployment.yaml a2a-deployment.yaml; do
@@ -98,8 +107,29 @@ tuned_groups="$(render --set config.consumerGroup=g1 --set config.productClassif
 [[ "$(env_value "$tuned_groups" REPLENISHMENT_CONSUMER_GROUP)" == "g3" ]] || fail "config.replenishmentConsumerGroup is not rendered"
 [[ "$(env_value "$tuned_groups" PACK_VIEW_CONSUMER_GROUP)" == "g4" ]] || fail "config.packViewConsumerGroup is not rendered"
 
-# No permissive / off / log value and no in-memory mention anywhere.
-if grep -qiE 'value: "?(permissive|off|log)"?$' <<<"$all_docs"; then fail "the render carries permissive/off/log, which the binaries reject at boot"; fi
+# ADR-0052: the automation capacity rule renders OFF by default on every binary that releases.
+[[ "$(env_value "$api_deployment" AUTOMATION_CAPACITY_MODE)" == "off" ]] || fail "AUTOMATION_CAPACITY_MODE must render off by default (api)"
+[[ "$(env_value "$api_deployment" AUTOMATION_OPEN_WORK_FACTOR)" == "0" ]] || fail "AUTOMATION_OPEN_WORK_FACTOR must render 0 by default (api)"
+[[ "$(env_value "$api_deployment" AUTOMATION_CAPACITY_CONSUMER_GROUP)" == "wes-work-planning-automation-capacity" ]] || fail "AUTOMATION_CAPACITY_CONSUMER_GROUP is not rendered by default"
+automation_on="$(render --set config.automationCapacityMode=enforce --set config.automationOpenWorkFactor=2 \
+  --set config.automationCapacityConsumerGroup=g5 --show-only templates/deployment.yaml)"
+[[ "$(env_value "$automation_on" AUTOMATION_CAPACITY_MODE)" == "enforce" ]] || fail "config.automationCapacityMode is not rendered"
+[[ "$(env_value "$automation_on" AUTOMATION_OPEN_WORK_FACTOR)" == "2" ]] || fail "config.automationOpenWorkFactor is not rendered"
+[[ "$(env_value "$automation_on" AUTOMATION_CAPACITY_CONSUMER_GROUP)" == "g5" ]] || fail "config.automationCapacityConsumerGroup is not rendered"
+for agent in mcp a2a; do
+  rendered="$(render --set "$agent.enabled=true" --set config.automationCapacityMode=observe --show-only "templates/$agent-deployment.yaml")"
+  [[ "$(env_value "$rendered" AUTOMATION_CAPACITY_MODE)" == "observe" ]] || fail "$agent: AUTOMATION_CAPACITY_MODE is not rendered"
+  [[ "$(env_value "$rendered" AUTOMATION_OPEN_WORK_FACTOR)" == "0" ]] || fail "$agent: AUTOMATION_OPEN_WORK_FACTOR is not rendered"
+done
+
+# ADR-0053: PICK_SOURCE_MODE (cmd/wes only) renders slotplan (today) by default; allocation is opt-in.
+[[ "$(env_value "$api_deployment" PICK_SOURCE_MODE)" == "slotplan" ]] || fail "PICK_SOURCE_MODE must render slotplan by default (api)"
+pick_on="$(render --set config.pickSourceMode=allocation --show-only templates/deployment.yaml)"
+[[ "$(env_value "$pick_on" PICK_SOURCE_MODE)" == "allocation" ]] || fail "config.pickSourceMode is not rendered"
+
+# No permissive / off / log value and no in-memory mention anywhere. The one legitimate "off" is
+# AUTOMATION_CAPACITY_MODE (ADR-0052, opt-in, default off), so its value line is dropped first.
+if sed '/name: AUTOMATION_CAPACITY_MODE/{n;d;}' <<<"$all_docs" | grep -qiE 'value: "?(permissive|off|log)"?$'; then fail "the render carries permissive/off/log, which the binaries reject at boot"; fi
 if grep -q 'DATABASE_URL: ""' <<<"$all_docs"; then fail "an empty DATABASE_URL must never be rendered"; fi
 if grep -qi 'in-memory' <<<"$all_docs"$'\n'"$notes"; then fail "the render mentions an in-memory mode"; fi
 

@@ -18,7 +18,7 @@ flowchart TB
         MUT["Mutation (gremlins v0.6.0)<br/>efficacy and mutant-coverage thresholds 99 %"]
     end
     subgraph mid["Acceptance — in-process, no I/O"]
-        BDD["BDD (godog)<br/>17 features, 227 scenarios"]
+        BDD["BDD (godog)<br/>18 features, 217 scenarios"]
         EVAL["MCP evals<br/>17 godog scenarios + conformance/governance"]
         ARCH["Architecture fitness tests<br/>12 tests in internal/architecture"]
     end
@@ -41,7 +41,7 @@ Source: `Makefile`, `.github/workflows/ci.yml`, `.gremlins.yaml`,
 | `make arch-test` | `go test ./internal/architecture/... -v` | Go |
 | `make integration` | `go test -tags=integration ./... -race -count=1` | Docker (testcontainers starts Postgres and Kafka) |
 | `make contract` | `scripts/contract-test.sh` | `st` (`pip install 'schemathesis==4.28.0'`) |
-| `make mutation` | `gremlins unleash ./internal/domain/release` (the blocking subset) | gremlins v0.6.0 |
+| `make mutation` | `gremlins unleash` per package of `MUTATION_FAST_PKGS` (`./internal/domain/release`, `./internal/domain/workunit`, `./internal/domain/flowsignal`, every class-A aggregate; the blocking set) | gremlins v0.6.0 |
 | `make mutation-all` | `gremlins unleash ./internal/domain` (slow) | gremlins |
 | `make vuln` | `govulncheck ./...` | govulncheck |
 | `make lint` | `golangci-lint run ./...` (pinned v2.13.1) | golangci-lint |
@@ -102,7 +102,7 @@ pending step fails) against the real use cases wired to in-memory test doubles.
 | `work_pool_rules.feature` | 15 | 27 |
 | `work_release.feature` | 2 | 2 |
 | `work_unit_enqueue.feature` | 12 | 17 |
-| **15 files** | **123** | **179** (1143 steps) |
+| **18 files** | **152** | **217** (1413 steps) |
 
 `planning_moved.feature` pins that the two planning routes removed in stage E
 of [ADR-0049](../adr/0049-charge-forecast-and-shift-plan-move-to-warehouse-planning.md)
@@ -112,7 +112,7 @@ went with the code.
 
 "Executed" counts Scenario Outline example rows; the totals are godog's own
 summary from `go test . -run TestFeatures -count=1 -v`:
-`179 scenarios (179 passed)`, `1143 steps (1143 passed)`. All 123 headings
+`217 scenarios (217 passed)`, `1413 steps (1413 passed)`. All 152 headings
 (`git grep -c -E "^[[:space:]]*Scenario" -- features`) run. The former
 `@known-bug` scenario in `relocation_rules.feature` (`completeWorkUnit` on a
 cancelled unit: the specification and [ADR-0040](../adr/0040-slot-plan-relocation-work.md)
@@ -202,9 +202,23 @@ undocumented one) in `internal/adapters/inbound/http/reports_contract_test.go`.
 `.gremlins.yaml` pins `workers: 1`, `timeout-coefficient: 30` and the
 thresholds **`efficacy: 99`** and **`mutant-coverage: 99`**. gremlins fails
 when the measured value is at or below the threshold, so 99 locks in the
-current 100 % and fails on the first surviving mutant. Last recorded
-measurements in that file: `./internal/domain/release` 36/36 killed,
-`./internal/domain` 73/73 killed.
+current 100 % and fails on the first surviving mutant. `make mutation` and the `mutation-fast` job run gremlins once per
+package of the Makefile's `MUTATION_FAST_PKGS` (`./internal/domain/release`, `./internal/domain/workunit`, `./internal/domain/flowsignal`). Last recorded
+measurement in that file (2026-12-19, per package; `MUTATION.md` has the
+details): `release` 55/55, `workunit` 78/78, `flowsignal` 14/14 killed,
+100 % / 100 %.
+
+## Model-based tests
+
+`PBT.md` (section "Model-based coverage") classifies every domain package and
+lists its property tests, following the fleet rule
+`.claude/rules/fleet/property-and-fuzz-testing.md`. The model-based rapid tests
+(`TestWorkUnitLifecycleModelProp`, `TestWorkPoolModelProp`, `TestLatchesModelProp`,
+`TestWorkPlanningServiceModelProp`) each run random command sequences against an
+independent model and check every return, error, event and invariant, with a
+`...Coverage` twin that fails when an action never ran; they are what
+`mutation-fast` measures. `make prop` runs every property test at 1000 checks per
+property (only the packages that import rapid).
 
 ## Architecture fitness tests
 
@@ -252,7 +266,7 @@ Triggers: push and pull request on `main` and `develop`, a weekly schedule
 | `contract` | `scripts/contract-test.sh` with Schemathesis 4.28.0 | every push/PR |
 | `evals-tests` | `go test ./internal/adapters/inbound/mcp/... -race -run '^TestEval\|^TestMCPEvalSuite' -v` | every push/PR |
 | `integration` | `go test -tags=integration ./... -race -count=1` | every push/PR |
-| `mutation-fast` | `gremlins unleash ./internal/domain/release` | every push/PR |
+| `mutation-fast` | `make mutation`: `gremlins unleash` per `MUTATION_FAST_PKGS` package (release, workunit, flowsignal) | every push/PR |
 | `vuln` | govulncheck v1.8.0 | every push/PR |
 | `api-lint` | Spectral on `apis/openapi.yaml` and `apis/asyncapi.yaml`, `--fail-severity=warn` | every push/PR |
 | `arch-test` | `go test ./internal/architecture/... -v` | every push/PR |

@@ -213,9 +213,9 @@ func TestConsumer_ProcessedMarkCommitsAtomicallyWithHandling(t *testing.T) {
 	defer consumeCancel()
 	go func() { _ = consumer.Run(consumeCtx) }()
 
-	fulfillment := &kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: cloudevents.TopicFulfillmentEvents}
+	fulfillment := &kafkago.Writer{RequiredAcks: kafkago.RequireOne, Addr: kafkago.TCP(brokers...), Topic: cloudevents.TopicFulfillmentEvents}
 	defer fulfillment.Close()
-	orders := &kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: cloudevents.TopicOrderManagementEvents}
+	orders := &kafkago.Writer{RequiredAcks: kafkago.RequireOne, Addr: kafkago.TCP(brokers...), Topic: cloudevents.TopicOrderManagementEvents}
 	defer orders.Close()
 
 	suffix := time.Now().UnixNano()

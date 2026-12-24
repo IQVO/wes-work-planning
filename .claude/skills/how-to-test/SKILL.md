@@ -22,8 +22,8 @@ tests can assert nothing.
    `./internal/domain/...,./internal/application/...` — see `COVERPKG`/
    `COVERAGE_THRESHOLD` in this repo's `Makefile`) — proves lines executed.
    Proves nothing about whether the test asserted the right thing.
-3. **Mutation testing** (`make mutation`, gremlins on
-   `./internal/domain/release`; `make mutation-all` for the full
+3. **Mutation testing** (`make mutation`, gremlins once per class-A
+   package of `MUTATION_FAST_PKGS`: release, workunit, flowsignal; `make mutation-all` for the full
    `./internal/domain` — the exhaustive, scheduled job) — proves the tests
    actually ASSERT, not merely execute. A mutant is a deliberately broken
    version of the code (`<` -> `<=`, `+` -> `-`, etc.); if the test suite
@@ -98,8 +98,8 @@ this repo's `MUTATION.md` triage section instead, and move on.
 ## Diagnosing a `mutation`/`mutation-fast` CI failure: diff against develop, don't chase every LIVED line
 
 ```bash
-gremlins unleash ./internal/domain/release --workers 1 --timeout-coefficient 30   # your branch
-git stash && git checkout origin/develop -- . && gremlins unleash ./internal/domain/release --workers 1 --timeout-coefficient 30   # baseline
+gremlins unleash ./internal/domain/<pkg> --workers 1 --timeout-coefficient 30   # your branch: the MUTATION_FAST_PKGS package that failed
+git stash && git checkout origin/develop -- . && gremlins unleash ./internal/domain/<pkg> --workers 1 --timeout-coefficient 30   # baseline
 ```
 
 Note this repo's own `MUTATION.md` records that the default concurrent-
@@ -145,7 +145,7 @@ there.
 
 ```bash
 make check-all   # check + coverage + arch-test + bdd (the full local gate)
-make mutation     # fast blocking mutation subset (internal/domain/release) — CI-enforced
+make mutation     # blocking mutation set, one gremlins run per class-A package (release, workunit, flowsignal) — CI-enforced
 make vuln         # govulncheck — run when touching go.mod
 ```
 

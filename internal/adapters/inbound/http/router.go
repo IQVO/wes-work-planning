@@ -13,6 +13,11 @@ import (
 	otelchimetric "github.com/riandyrn/otelchi/metric"
 )
 
+// healthzPath is the liveness probe route the kubelet polls every few
+// seconds; the observability middleware keeps it out of otelchi spans and
+// the RED histogram so probe traffic never dominates traces or dashboards.
+const healthzPath = "/healthz"
+
 // NewRouter wires every REST endpoint to its handler. serviceName names the
 // server in the OTel span and metric attributes; logger, when non-nil,
 // enables the structured per-request access log. Each request gets a server
@@ -25,8 +30,22 @@ func NewRouter(h *Handlers, serviceName string, logger *slog.Logger) *chi.Mux {
 	metricCfg := otelchimetric.NewBaseConfig(serviceName)
 
 	r.Use(middleware.RequestID)
-	r.Use(otelchi.Middleware(serviceName, otelchi.WithChiRoutes(r)))
-	r.Use(otelchimetric.NewServerRequestDuration(metricCfg))
+	// Probe endpoints (/healthz) fire every few seconds per pod; excluding them
+	// from otelchi spans and the otelchimetric RED histogram keeps dashboards and
+	// traces free of health-check noise.
+	r.Use(otelchi.Middleware(serviceName, otelchi.WithChiRoutes(r),
+		otelchi.WithFilter(func(r *http.Request) bool { return r.URL.Path != healthzPath })))
+	requestDuration := otelchimetric.NewServerRequestDuration(metricCfg)
+	r.Use(func(next http.Handler) http.Handler {
+		instrumented := requestDuration(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == healthzPath {
+				next.ServeHTTP(w, req)
+				return
+			}
+			instrumented.ServeHTTP(w, req)
+		})
+	})
 	r.Use(otelchimetric.NewServerActiveRequests(metricCfg))
 	if logger != nil {
 		r.Use(RequestLogger(logger))
@@ -36,7 +55,7 @@ func NewRouter(h *Handlers, serviceName string, logger *slog.Logger) *chi.Mux {
 	// A NUL (U+0000) in a path, query or body is a client error: Postgres
 	// text cannot hold it. Before any route-scoped idempotency middleware.
 	r.Use(rejectNUL)
-	r.Get("/healthz", healthz)
+	r.Get(healthzPath, healthz)
 	r.Get("/readyz", h.handleReadyz)
 
 	// Every POST is route-scoped (r.With, not r.Use) behind

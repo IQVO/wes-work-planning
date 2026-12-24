@@ -187,9 +187,10 @@ func (h *Handlers) putPool(w http.ResponseWriter, r *http.Request) {
 	}
 
 	pool, err := h.ConfigurePool.Execute(r.Context(), usecases.ConfigurePoolRequest{
-		PathId:   pathId,
-		Mode:     mode,
-		WIPLimit: *body.WIPLimit,
+		PathId:             pathId,
+		Mode:               mode,
+		WIPLimit:           *body.WIPLimit,
+		AutomationBindings: toAutomationBindings(body.AutomationBindings),
 	})
 	if err != nil {
 		writeError(w, r, err)
@@ -202,6 +203,8 @@ func (h *Handlers) putPool(w http.ResponseWriter, r *http.Request) {
 		WIPLimit:     pool.WIPLimit(),
 		WIP:          pool.WIP(),
 		BacklogDepth: pool.BacklogDepth(),
+
+		AutomationBindings: toAutomationBindingDTOs(pool.AutomationBindings()),
 	})
 }
 

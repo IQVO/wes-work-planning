@@ -59,6 +59,7 @@ All type URIs are prefixed
 | `work-pool-entry-not-found` | Work unit not found in this pool | releasing an unknown entry |
 | `invalid-wip-limit` | Invalid WIP limit | `PUT /paths/{pathId}/pool` with a `wipLimit` ≤ 0 ([ADR-0034](../adr/0034-configure-pool-command.md)) |
 | `unknown-feed-mode` | Unknown work pool feed mode | `PUT /paths/{pathId}/pool` with a `mode` other than `ReleaseFed`/`FlowFed` |
+| `invalid-automation-binding` | Invalid automation binding | `PUT /paths/{pathId}/pool` with an `automationBindings` entry whose `kind` is not `AMR_FLEET`/`ASRS`/`STATION`, an empty `id`, or more than 8 entries ([ADR-0052](../adr/0052-release-against-automation-capacity.md)) |
 | `idempotency-key-required` | Idempotency-Key header is required | any `POST` without an `Idempotency-Key` header ([ADR-0022](../adr/0022-idempotency-key-middleware.md), [ADR-0047](../adr/0047-fleet-rest-api-guideline.md)) |
 | `idempotency-key-invalid` | Idempotency-Key header is invalid | an `Idempotency-Key` that is not 1-128 printable ASCII characters |
 | `invalid-limit` | Invalid limit | `GET /work-units` with a `limit` outside 1-500, empty or repeated |
@@ -107,6 +108,7 @@ zero" are different facts.
 | `type` suffix | `title` | Invariant |
 |---|---|---|
 | **`wip-limit-reached`** | Release-fed pool WIP limit reached | **WIP-limit backpressure** |
+| `automation-capacity-held` | Pool held by its automation subsystem | a pool bound to an `UNAVAILABLE` (or saturated) AS/RS, AMR fleet or station releases nothing while `AUTOMATION_CAPACITY_MODE=enforce`; retryable once material-flow-control reports it available ([ADR-0052](../adr/0052-release-against-automation-capacity.md)) |
 | `work-pool-entry-already-released` | Work pool entry already released | at-most-once handout |
 | `work-unit-already-enqueued` | Work unit already enqueued in this pool | no duplicate entries |
 | `work-pool-empty` | Work pool is empty | nothing pending to release |

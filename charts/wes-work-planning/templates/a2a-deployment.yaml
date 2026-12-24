@@ -76,6 +76,7 @@ spec:
               value: {{ .Values.a2a.eventPublisher | default .Values.config.eventPublisher | quote }}
             - name: KAFKA_BROKERS
               value: {{ .Values.kafka.brokers | quote }}
+            {{- include "wes-work-planning.automationEnv" . | nindent 12 }}
             # The Agent Card must advertise a URL agent clients can dial
             # (ADR-0046): default to this release's in-cluster Service DNS.
             - name: A2A_AGENT_URL

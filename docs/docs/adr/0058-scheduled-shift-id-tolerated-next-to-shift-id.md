@@ -136,6 +136,12 @@ CloudEvents `id`.
   refreshed in the same merge window by one chore PR per repository (copy,
   `cmp` with develop, run the gate), here before any other PR is merged.
   Scheduling them is outside this change.
+  *Done for this repository's own pin:* `testdata/wes-work-planning.asyncapi.yaml`
+  now equals `apis/asyncapi.yaml` on `develop` at the merge of this ADR
+  (0b93909), copied verbatim and compared with `cmp`; it carries the optional
+  `scheduled_shift_id` in the `ShiftPlanCommitted` mirror and the
+  `workforceShiftPlanCommittedScheduledShift` example. The pins in the four
+  other repositories are theirs to refresh.
 
 ## Consequences
 

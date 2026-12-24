@@ -2250,13 +2250,16 @@ components:
                     is keyed by `path_id` alone.
                 scheduled_shift_id:
                   type: string
+                  minLength: 1
                   description: >-
-                    OPTIONAL and additive. The opaque, immutable id (a UUIDv7 string) of the
-                    workforce-scheduling shift the plan is for, sent next to the legacy
-                    `shift_id` when the producer knows it. This service tolerates it and does
-                    not read, store or forward it: absent, present, equal to `shift_id`, an
-                    empty string or a value of another JSON type all give the outcome the
-                    legacy fields alone give, and a message is never rejected for it.
+                    OPTIONAL and additive. The opaque, immutable id (a UUIDv7 string, never empty)
+                    of the workforce-scheduling shift, sent next to the legacy `shift_id` when the
+                    producer knows it, omitted otherwise (never null, never empty). This service
+                    does not read, store or forward it. It is tolerant, not strict: a value of
+                    another JSON type, an empty string or a value equal to `shift_id` gives the
+                    outcome the legacy fields alone give; only a document nested beyond 10000
+                    levels is refused (as any document is).
+                  example: "0194f3c2-7b1a-7c3e-8a5d-1234567890ab"
                 path_id:
                   type: string
                   description: Key of the LaborPlanObserved view.

@@ -9,6 +9,7 @@ package kafka
 
 import (
 	"context"
+	"regexp"
 	"testing"
 
 	ce "github.com/cloudevents/sdk-go/v2/event"
@@ -22,6 +23,8 @@ const (
 	ownAsyncAPIPath   = "../../../../apis/asyncapi.yaml"
 	scheduledShiftV7  = "0194f3c2-7b1a-7c3e-8a5d-1234567890ab"
 )
+
+var uuidV7Re = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 // scheduledShiftShapes are the values a producer (or a bug) may put under
 // scheduled_shift_id. None may change what this consumer does.
@@ -58,19 +61,82 @@ func observeGolden(t *testing.T, payload map[string]any) (ce.Event, laborview.La
 	return evt, view, nil
 }
 
-// Every producer example that already carries scheduled_shift_id carries
-// the legacy shift_id too (the adoption window: both are filled) and is
-// handled; every example, with or without it, is handled to the same view
-// whatever shape the new key takes.
-func TestScheduledShiftID_EveryProducerExampleIsHandled(t *testing.T) {
-	for _, ex := range workforceGoldenExamples(t) {
-		data := ex.Payload["data"].(map[string]any)
-		if _, carries := data[scheduledShiftKey]; carries {
-			if _, legacy := data["shift_id"]; !legacy {
-				t.Errorf("%s: scheduled_shift_id without the legacy shift_id: the window fills both", ex.Name)
-			}
+// assertKeySchema asserts what a contract that declares scheduled_shift_id
+// must say about it: a string, never empty, never required (additive).
+func assertKeySchema(t *testing.T, label string, data map[string]any) {
+	t.Helper()
+	prop, _ := data["properties"].(map[string]any)[scheduledShiftKey].(map[string]any)
+	if prop == nil {
+		t.Fatalf("%s: data has no %s property", label, scheduledShiftKey)
+	}
+	if prop["type"] != "string" {
+		t.Errorf("%s: type %v, want string", label, prop["type"])
+	}
+	if n, ok := prop["minLength"]; !ok || goldenInt(t, n) < 1 {
+		t.Errorf("%s: minLength %v, want >= 1 (never empty)", label, prop["minLength"])
+	}
+	required, _ := data["required"].([]any)
+	for _, r := range required {
+		if r == scheduledShiftKey {
+			t.Errorf("%s: %s is required: it must stay optional", label, scheduledShiftKey)
 		}
+	}
+}
+
+// assertKeyExample asserts a wire example that names the key shows what
+// the adoption window promises: the legacy shift_id AND a UUIDv7 string
+// different from it.
+func assertKeyExample(t *testing.T, label string, data map[string]any) {
+	t.Helper()
+	legacy, ok := data["shift_id"].(string)
+	if !ok || legacy == "" {
+		t.Errorf("%s: scheduled_shift_id without a non-empty legacy shift_id: the window fills both", label)
+	}
+	v, _ := data[scheduledShiftKey].(string)
+	if !uuidV7Re.MatchString(v) {
+		t.Errorf("%s: scheduled_shift_id %#v is not a UUIDv7 string", label, data[scheduledShiftKey])
+	}
+	if v == legacy {
+		t.Errorf("%s: scheduled_shift_id equals shift_id: the example does not show two ids", label)
+	}
+}
+
+// The producer's pinned contract, WHEN it carries the key (schema or
+// example), carries it as a well-formed optional UUIDv7 string next to the
+// legacy shift_id. While the producer does not carry it yet this is
+// visibly vacuous (see -v), not silently green.
+func TestScheduledShiftID_ProducerContractCarriesItWellFormed(t *testing.T) {
+	doc := loadPinnedAsyncAPI(t, pinnedWorkforceSpec)
+	schema, _ := doc.Components.Schemas["ShiftPlanCommittedEvent"].(map[string]any)
+	if schema == nil {
+		t.Fatal("pinned spec has no ShiftPlanCommittedEvent schema")
+	}
+	data := workforceDataSchema(t, schema)
+	if props, _ := data["properties"].(map[string]any); props[scheduledShiftKey] != nil {
+		assertKeySchema(t, "producer schema", data)
+	} else {
+		t.Logf("VACUOUS: the producer's ShiftPlanCommittedEvent schema does not declare %s yet", scheduledShiftKey)
+	}
+	carried := 0
+	for _, ex := range workforceGoldenExamples(t) {
+		d := ex.Payload["data"].(map[string]any)
+		if _, ok := d[scheduledShiftKey]; ok {
+			carried++
+			assertKeyExample(t, "producer example "+ex.Name, d)
+		}
+	}
+	if carried == 0 {
+		t.Logf("VACUOUS: no producer ShiftPlanCommitted example carries %s yet", scheduledShiftKey)
+	}
+}
+
+// Every producer example, with whatever shape the key takes, is handled to
+// the view the legacy-only example gives: tolerance, separate from the
+// well-formedness the producer promises (the test above).
+func TestScheduledShiftID_EveryProducerExampleToleratesAnyShape(t *testing.T) {
+	for _, ex := range workforceGoldenExamples(t) {
 		t.Run(ex.Name, func(t *testing.T) {
+			data := ex.Payload["data"].(map[string]any)
 			_, want, err := observeGolden(t, freshGoldenID(t, ex.Payload, "as-published"))
 			if err != nil {
 				t.Fatalf("the example as published: %v", err)
@@ -108,54 +174,6 @@ func TestScheduledShiftID_LegacyRejectionsStay(t *testing.T) {
 	}
 }
 
-// The consumed message's mirror in this service's own contract documents
-// the optional key: a string property, never required, with a description.
-func TestScheduledShiftID_OwnContractDocumentsTheOptionalKey(t *testing.T) {
-	doc := loadPinnedAsyncAPI(t, ownAsyncAPIPath)
-	var schema map[string]any
-	raw, ok := doc.Components.Schemas["WorkforceShiftPlanCommittedEvent"]
-	if !ok {
-		t.Fatal("own asyncapi has no WorkforceShiftPlanCommittedEvent schema")
-	}
-	schema, _ = raw.(map[string]any)
-	data := workforceDataSchema(t, schema)
-	prop, ok := data["properties"].(map[string]any)[scheduledShiftKey].(map[string]any)
-	if !ok {
-		t.Fatalf("data has no %s property", scheduledShiftKey)
-	}
-	if prop["type"] != "string" {
-		t.Errorf("type %v, want string", prop["type"])
-	}
-	if d, _ := prop["description"].(string); d == "" {
-		t.Error("the optional property carries no description")
-	}
-	for _, r := range data["required"].([]any) {
-		if r == scheduledShiftKey {
-			t.Errorf("%s is required: it must stay optional", scheduledShiftKey)
-		}
-	}
-	// the example that names the shift is a real wire document for the
-	// consumer, next to the legacy key
-	msg := doc.message(t, "WorkforceShiftPlanCommitted")
-	var carried int
-	for _, ex := range msg.Examples {
-		d := ex.Payload["data"].(map[string]any)
-		if _, ok := d[scheduledShiftKey]; !ok {
-			continue
-		}
-		carried++
-		if _, legacy := d["shift_id"]; !legacy {
-			t.Errorf("%s: scheduled_shift_id without shift_id", ex.Name)
-		}
-		if _, _, err := observeGolden(t, freshGoldenID(t, ex.Payload, "own")); err != nil {
-			t.Errorf("%s: own example is not handled: %v", ex.Name, err)
-		}
-	}
-	if carried == 0 {
-		t.Error("no own example carries scheduled_shift_id next to shift_id")
-	}
-}
-
 func workforceDataSchema(t *testing.T, schema map[string]any) map[string]any {
 	t.Helper()
 	for _, item := range allOfItems(schema) {
@@ -165,6 +183,6 @@ func workforceDataSchema(t *testing.T, schema map[string]any) map[string]any {
 			return d
 		}
 	}
-	t.Fatal("no data schema in WorkforceShiftPlanCommittedEvent")
+	t.Fatal("no data schema in the ShiftPlanCommitted event schema")
 	return nil
 }

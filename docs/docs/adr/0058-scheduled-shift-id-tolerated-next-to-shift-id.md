@@ -4,7 +4,7 @@ slug: /adr/0058-scheduled-shift-id-tolerated-next-to-shift-id
 title: "0058. The optional scheduled_shift_id is tolerated next to the legacy shift_id on the consumed ShiftPlanCommitted"
 sidebar_label: "58. scheduled_shift_id next to shift_id"
 sidebar_position: 58
-description: "ADR 0058: workforce-scheduling mints scheduled_shift_id (a UUIDv7 string) for every scheduled shift and the fleet adds it, optional and additive, next to every shift_id. This context only ever consumes one shift id, on workforce-management's ShiftPlanCommitted, and neither stores nor forwards it (the LaborPlanObserved view is keyed by path_id). So the adoption is tolerance: the field is mirrored as optional in apis/asyncapi.yaml, decoded raw so no shape of it can stop a message the legacy fields accept, and pinned by contract tests next to the producer's pinned examples. shift_id stays; retirement and a join by the new key are recorded follow-ups."
+description: "ADR 0058: workforce-scheduling mints scheduled_shift_id (a UUIDv7 string) for every scheduled shift and the fleet adds it, optional and additive, next to every shift_id. This context only ever consumes one shift id, on workforce-management's ShiftPlanCommitted, and neither stores nor forwards it (the LaborPlanObserved view is keyed by path_id). So the adoption is tolerance: the key is mirrored as optional in apis/asyncapi.yaml, decoded without copying so no JSON value of it can stop a message the legacy fields accept (only the envelope's nesting limit applies, as for any key), and pinned by contract tests next to the producer's pinned examples. shift_id stays; retirement, a join by the new key and the merge-window pin refreshes are recorded follow-ups."
 ---
 
 # 0058. The optional scheduled_shift_id is tolerated next to the legacy shift_id on the consumed ShiftPlanCommitted
@@ -39,7 +39,7 @@ rests, flows and leaves (every place in the code, specs and docs):
 | `ObserveLaborPlanRequest` (`internal/application/usecases/observe_labor_plan.go`) | carries `PathId`, heads, rate, hours, `ObservedAt`; no shift field | does not flow |
 | `LaborPlanObserved` (`internal/domain/laborview`), `labor_plan_view` table, `GET /paths/{pathId}/labor-plan-view` | keyed by `path_id`; no shift column, no shift in the response | not stored, not exposed |
 | REST (`apis/openapi.yaml`), MCP, A2A | no argument or field named a shift id; the only mention is prose about warehouse-planning's `PUT /labour-plans/{site_id}/{shift_id}/{path_id}` (openapi.yaml, `Shift Plan` tag) | none |
-| Events published, analytics, logs, metrics | none carries or labels a shift id; the consumer logs the CloudEvents `id` and `type`, never `data` | none |
+| Events published, analytics, logs, metrics | no event, analytics message or metric carries or labels a shift id. On an accepted message the consumer logs nothing of `data`. On the failure path (a message the legacy fields reject) the DataAs error carries the whole `data` text and dispatch logs it before the dead-letter publish (CR/LF stripped by the sanitiser), key included, as it does for any unknown key | none / pre-existing |
 | `apis/asyncapi.yaml` `WorkforceShiftPlanCommitted` example and `WorkforceShiftPlanCommittedEvent.data` | the read-only mirror of the producer's message | contract |
 | `docs/docs/api/events.md`, `docs/docs/ecosystem/integration-events.md`, `README.md`, ADR-0006 | prose and examples of the same message | display |
 
@@ -51,40 +51,63 @@ CloudEvents `id`.
 
 1. **Mirror the key as optional.** `apis/asyncapi.yaml`'s
    `WorkforceShiftPlanCommittedEvent` gains `scheduled_shift_id` (string,
-   never in `required`, with a description) and a second example that names
-   it next to `shift_id`. Additive for `spec-breaking`. The mirror says what
-   the consumer does with it: nothing.
+   `minLength: 1`, never in `required`, with a property-level example and a
+   description that states the producer rule, omitted and never null, never
+   empty, and the tolerance below) and a second example that names it next to
+   `shift_id`. Additive for `spec-breaking`. The mirror says what the
+   consumer does with it: nothing.
 2. **Tolerate, do not store, do not forward.** `shiftPlanCommittedData` gains
-   `ScheduledShiftId json.RawMessage` (`omitempty`). The rule of this
-   context, in the order it applies:
+   `ScheduledShiftId seenJSON` (`omitzero`), a type whose `UnmarshalJSON`
+   accepts any JSON value and records only that the key was present. The rule
+   of this context, in the order it applies:
    - Absent, present, equal to `shift_id`, an empty string, `null`, a number,
      a boolean, an object or an array: the message is handled exactly as the
-     legacy fields alone are handled. The field is kept **raw** on purpose: a
-     `string` field would fail the whole `DataAs` on any other JSON type, the
-     handler would retry and then dead-letter a message the legacy fields
-     accept. This context's policy is that an optional field never poisons a
-     message; the contract tests make that a pinned behaviour.
+     legacy fields alone are handled. A `string` field would fail the whole
+     `DataAs` on any other JSON type, the handler would retry and then
+     dead-letter a message the legacy fields accept; this context's policy is
+     that an optional field never poisons a message, and the contract tests
+     pin that.
+   - The bound of that tolerance is the envelope's, not the key's: a document
+     nested beyond `encoding/json`'s 10000 levels is refused at the envelope
+     and dead-lettered at once, exactly as it was before this change and as it
+     is for any unknown key (a test pins that the key and an unknown key behave
+     alike). The key adds no new way to be rejected.
    - Whatever the legacy fields reject (a non-numeric `planned_heads`, an
      unknown `path_id`, a broken envelope) is still rejected, with or without
      the new key.
    - Because the legacy `shift_id` is neither stored nor forwarded, the new
-     key is neither. No migration, no column, no event field.
+     key is neither. No migration, no column, no event field, and the dedupe
+     key stays the CloudEvents `id`.
    - Optional-field rules for anything marshalled from the struct (tests build
-     events with it): omitted when empty, never `null`, never `""`; a
+     events with it): omitted when absent, never `null`, never `""`; a
      legacy-only message marshals byte for byte as before
      (`testdata/workforce_ShiftPlanCommitted_legacy.golden.json`).
-3. **Refresh the pin.** `testdata/workforce-management.asyncapi.yaml` is
-   copied verbatim from IQVO/workforce-management `develop` (f9d5600) and
-   `testdata/fulfillment-execution.asyncapi.yaml` from IQVO/fulfillment-execution
-   `develop` (e401f5f), so `pinned_contract_gate.py` passes again. At those
-   commits no `ShiftPlanCommitted` example carries `scheduled_shift_id` yet.
-4. **Pin both fields during the window.** `consumer_contract_workforce_scheduled_shift_test.go`
-   walks every producer example in the pinned copy: an example that carries
-   the new key must carry the legacy one too (the window fills both), and
-   every example is handled to the same view whatever shape the new key takes.
-   It also pins that this context's own mirror keeps the key optional, with a
-   description and an example. The day the producer documents the key, nothing
-   in the test changes.
+   - **Cost.** A `json.RawMessage` field would copy the value (a 1 MB key is a
+     1 MB allocation per message, bounded by the message size); an unknown key
+     costs nothing. The field is declared only to document the key and keep the
+     tolerance testable, so its type keeps nothing: a megabyte key allocates
+     nothing proportional (a test pins it).
+3. **Refresh the pin.** `testdata/workforce-management.asyncapi.yaml` equals
+   IQVO/workforce-management develop's `apis/asyncapi.yaml` (last changed
+   276410f) and `testdata/fulfillment-execution.asyncapi.yaml` equals
+   IQVO/fulfillment-execution develop's (last changed f351fb8), both copied
+   verbatim, so `pinned_contract_gate.py` passes again. In that
+   workforce-management file no `ShiftPlanCommitted` example or schema carries
+   `scheduled_shift_id` yet.
+4. **Pin both fields during the window.**
+   `consumer_contract_workforce_scheduled_shift_test.go` holds two separate
+   checks. (a) *Well-formed*: when the producer's pinned `ShiftPlanCommittedEvent`
+   schema declares the key it must be a string, `minLength` at least 1 and not
+   required, and every producer example that names it must also carry the
+   legacy `shift_id` and show a UUIDv7 string different from it; while the
+   producer carries it nowhere the test says `VACUOUS` in `-v` output instead
+   of passing silently. (b) *Tolerance*: every producer example is handled to
+   the legacy-only view whatever shape the key takes (null, empty, number,
+   boolean, object, array, equal to `shift_id`, UUIDv7), plus a matrix over
+   shape x position x legacy variant, a dispatch-level dead-letter check and a
+   differential fuzz target. The own mirror is pinned the same way (schema,
+   example, legacy `required` list, wording). The day the producer documents
+   the key, (a) starts guarding it with no edit.
 
 ## Not decided here (recorded follow-ups)
 
@@ -103,9 +126,16 @@ CloudEvents `id`.
   is possible once a reader needs the shift of an observed plan; it is not
   needed by any reader today and would make this context store a value it
   never stored.
-- After this change merges, the pin of this repository's own
-  `apis/asyncapi.yaml` (`testdata/wes-work-planning.asyncapi.yaml`, used by the
-  analytics contract test) differs from `develop` until the next pin refresh.
+- **Merge-window pin refreshes.** `apis/asyncapi.yaml` changes here, and
+  `pinned-contracts` is a required gate that also runs on pushes to `develop`,
+  so five verbatim copies go stale the moment this merges: this repository's
+  own `internal/adapters/inbound/kafka/testdata/wes-work-planning.asyncapi.yaml`
+  (not refreshed on this branch on purpose: the gate compares it with
+  `develop`), and the pins of `apis/asyncapi.yaml` in exception-management,
+  fulfillment-execution, network-fulfillment and order-management. They are
+  refreshed in the same merge window by one chore PR per repository (copy,
+  `cmp` with develop, run the gate), here before any other PR is merged.
+  Scheduling them is outside this change.
 
 ## Consequences
 
@@ -115,6 +145,9 @@ CloudEvents `id`.
   the plan is projected and the bad key is ignored. The cost is that this
   context does not report the producer's mistake; the producer's own contract
   tests are where that belongs.
-- The raw field is unused by production code, like the legacy `ShiftId`; it
-  exists to document the contract in the decoder and to keep the tolerance
-  testable.
+- The field is unused by production code, like the legacy `ShiftId`; it exists
+  to document the contract in the decoder and to keep the tolerance testable.
+  Retiring or renaming it changes no behaviour.
+- On the failure path the key's text may be logged with the rest of `data`
+  (CR/LF stripped), as for any unknown key; nothing new is logged on an
+  accepted message.

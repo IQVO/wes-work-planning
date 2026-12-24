@@ -156,7 +156,9 @@ The message may also carry an optional `scheduled_shift_id` (the UUIDv7 id
 workforce-scheduling mints for the shift) next to the legacy `shift_id`
 ([ADR-0058](../adr/0058-scheduled-shift-id-tolerated-next-to-shift-id.md)).
 This context neither reads, stores nor forwards either shift id; it tolerates
-the new key in any JSON shape and never rejects a plan because of it.
+the new key in any JSON value the envelope accepts (nesting beyond the
+decoder's 10000-level limit is refused at the envelope, as for any key) and
+never rejects a plan the legacy fields accept because of it.
 
 This context holds no shift plan of its own since
 [ADR-0049](../adr/0049-charge-forecast-and-shift-plan-move-to-warehouse-planning.md),

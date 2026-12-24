@@ -4,7 +4,7 @@ package kafka
 // workforce-management's ShiftPlanCommitted. This consumer never stores
 // or forwards a shift id (the LaborPlanObserved view is keyed by path),
 // so the whole obligation is tolerance: the field may be absent, present,
-// equal to the legacy value, or of any JSON shape, and the outcome is
+// equal to the legacy value, or any JSON value the envelope accepts, and the outcome is
 // always the one the legacy fields alone give.
 
 import (

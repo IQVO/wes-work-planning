@@ -39,7 +39,7 @@ func TestShiftPlanCommittedData_LegacyOnlyIsByteIdentical(t *testing.T) {
 	}
 }
 
-// The key decodes in any JSON shape (null included) and leaves the legacy
+// The key decodes as any JSON value (null included) and leaves the legacy
 // fields as they are. Only its presence is recorded: the consumer never reads it.
 func TestShiftPlanCommittedData_DecodesTheKeyInAnyShape(t *testing.T) {
 	for _, tc := range []struct{ name, raw string }{

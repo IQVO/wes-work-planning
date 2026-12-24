@@ -77,8 +77,10 @@ func TestConsumer_ProjectsRealBrokerMessages(t *testing.T) {
 		Key:     []byte("evt-shift-" + pathIdValue),
 		Headers: cloudEventHeaders(),
 		Value: mustCloudEventJSON(t, "evt-shift-"+pathIdValue, cloudevents.TypeShiftPlanCommitted, "workforce-management", map[string]any{
-			"building_id": "bldg-1", "shift_id": "shift-1", "path_id": pathIdValue,
-			"planned_heads": 6, "planned_rate": 100.0, "planned_hours": 8.0,
+			// scheduled_shift_id: the additive key of the adoption window, next to the legacy
+			// shift_id; the projection must not depend on it (ADR-0058).
+			"building_id": "bldg-1", "shift_id": "shift-1", "scheduled_shift_id": "0194f3c2-7b1a-7c3e-8a5d-1234567890ab",
+			"path_id": pathIdValue, "planned_heads": 6, "planned_rate": 100.0, "planned_hours": 8.0,
 		}),
 	}); err != nil {
 		t.Fatalf("publish ShiftPlanCommitted: %v", err)

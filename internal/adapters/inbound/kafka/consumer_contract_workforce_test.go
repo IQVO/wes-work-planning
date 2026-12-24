@@ -11,6 +11,14 @@ package kafka
 // contracts/pinned.json; the pinned-contracts CI job fails when the copy
 // drifts from IQVO/workforce-management@develop).
 //
+// Pin provenance: the copy equals IQVO/workforce-management develop's
+// apis/asyncapi.yaml (last changed 276410f), refreshed verbatim. At that
+// state no ShiftPlanCommitted example or schema carries the optional
+// scheduled_shift_id; the tests in
+// consumer_contract_workforce_scheduled_shift_test.go check it is
+// well-formed the day the producer documents it (and say so in -v output
+// while it does not) and handle an example derived with every shape of it.
+//
 // Golden fixtures come from the producer spec's OWN examples — every
 // ShiftPlanCommitted example here is a real wire document
 // workforce-management documents for this channel.

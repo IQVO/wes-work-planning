@@ -70,6 +70,7 @@ func fuzzCloudEvent(id, typ string, data []byte) []byte {
 
 func fuzzSeedData(f *testing.F) {
 	f.Add(uint8(0), "ev-1", []byte(`{"building_id":"b","shift_id":"s","path_id":"pick-a","planned_heads":4,"planned_rate":90,"planned_hours":8}`))
+	f.Add(uint8(0), "ev-1b", []byte(`{"building_id":"b","shift_id":"s","scheduled_shift_id":12345,"path_id":"pick-a","planned_heads":4,"planned_rate":90,"planned_hours":8}`))
 	f.Add(uint8(1), "ev-2", []byte(`{"sku":"SKU-1","quantity":3}`))
 	f.Add(uint8(3), "ev-3", []byte(`{"task_id":"t","station_id":"s","work_unit_id":"wu-1"}`))
 	f.Add(uint8(4), "ev-4", []byte(`{"order_id":"o","promise_date":"2026-10-09T00:00:00Z","lines":[{"line_no":1,"sku":"S","path_id":"pick-a"}]}`))

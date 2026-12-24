@@ -1,18 +1,28 @@
 package kafka
 
 import (
+	"encoding/json"
 	"time"
 )
 
 // shiftPlanCommittedData is Workforce Management's ShiftPlanCommitted
 // payload — a DIFFERENT model from this service's own ShiftPlan aggregate.
+//
+// ScheduledShiftId is the additive, OPTIONAL id of the workforce-scheduling
+// shift (ADR-0058), sent next to the legacy ShiftId. Neither is stored or
+// forwarded: the labor-plan view is keyed by PathId. It is kept raw so the
+// decode accepts any JSON shape: a message the legacy fields alone accept
+// is never stopped by this key (a typed string would fail the whole decode
+// on a number or an object and send the message to the DLQ). Absent
+// decodes as nil and is omitted again on marshal, never null.
 type shiftPlanCommittedData struct {
-	BuildingId   string  `json:"building_id"`
-	ShiftId      string  `json:"shift_id"`
-	PathId       string  `json:"path_id"`
-	PlannedHeads int     `json:"planned_heads"`
-	PlannedRate  float64 `json:"planned_rate"`
-	PlannedHours float64 `json:"planned_hours"`
+	BuildingId       string          `json:"building_id"`
+	ShiftId          string          `json:"shift_id"`
+	ScheduledShiftId json.RawMessage `json:"scheduled_shift_id,omitempty"`
+	PathId           string          `json:"path_id"`
+	PlannedHeads     int             `json:"planned_heads"`
+	PlannedRate      float64         `json:"planned_rate"`
+	PlannedHours     float64         `json:"planned_hours"`
 }
 
 // inventoryEventData is shared by StockReserved and ReservationRevoked.

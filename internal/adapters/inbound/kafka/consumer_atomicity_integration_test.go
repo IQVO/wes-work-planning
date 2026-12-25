@@ -135,6 +135,50 @@ func eventually(t *testing.T, what string, cond func() bool) {
 	}
 }
 
+// logLineContaining returns the first log line holding every one of wants.
+func (b *lockedBuffer) logLineContaining(wants ...string) (string, bool) {
+	for _, line := range strings.Split(b.String(), "\n") {
+		all := true
+		for _, w := range wants {
+			all = all && strings.Contains(line, w)
+		}
+		if all {
+			return line, true
+		}
+	}
+	return "", false
+}
+
+// eventuallyLogged waits for a log line carrying every want. The handler logs
+// its INFO skip AFTER the unit of work (and so the processed mark) has
+// committed, so a row appearing in processed_events does not imply the line
+// is already written: the line is its own observable signal. On timeout it
+// fails with the whole log and whether the consumer loop already exited.
+func eventuallyLogged(t *testing.T, logs *lockedBuffer, consumerExit <-chan error, what string, wants ...string) {
+	t.Helper()
+	deadline := time.Now().Add(45 * time.Second)
+	for {
+		if _, ok := logs.logLineContaining(wants...); ok {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for log line (%s) containing %q; consumer: %s; log so far:\n%s",
+				what, wants, consumerState(consumerExit), logs.String())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// consumerState reports, without blocking, whether Run has already returned.
+func consumerState(exit <-chan error) string {
+	select {
+	case err := <-exit:
+		return fmt.Sprintf("Run already returned (err=%v)", err)
+	default:
+		return "Run still running"
+	}
+}
+
 func TestConsumer_ProcessedMarkCommitsAtomicallyWithHandling(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	defer cancel()
@@ -211,7 +255,10 @@ func TestConsumer_ProcessedMarkCommitsAtomicallyWithHandling(t *testing.T) {
 
 	consumeCtx, consumeCancel := context.WithCancel(ctx)
 	defer consumeCancel()
-	go func() { _ = consumer.Run(consumeCtx) }()
+	// Run's result is kept (buffered, so the goroutine never leaks) and
+	// reported in the failure diagnostics instead of being discarded.
+	consumerExit := make(chan error, 1)
+	go func() { consumerExit <- consumer.Run(consumeCtx) }()
 
 	fulfillment := &kafkago.Writer{RequiredAcks: kafkago.RequireOne, Addr: kafkago.TCP(brokers...), Topic: cloudevents.TopicFulfillmentEvents}
 	defer fulfillment.Close()
@@ -258,7 +305,7 @@ func TestConsumer_ProcessedMarkCommitsAtomicallyWithHandling(t *testing.T) {
 	defer dlqCancel()
 	dlqMsg, err := dlqReader.ReadMessage(dlqCtx)
 	if err != nil {
-		t.Fatalf("read DLQ: %v", err)
+		t.Fatalf("read DLQ: %v (consumer: %s; log:\n%s)", err, consumerState(consumerExit), logs.String())
 	}
 	if string(dlqMsg.Key) != stuckEvt {
 		t.Fatalf("DLQ key = %q, want %q (only the persistent failure may be dead-lettered)", dlqMsg.Key, stuckEvt)
@@ -294,9 +341,8 @@ func TestConsumer_ProcessedMarkCommitsAtomicallyWithHandling(t *testing.T) {
 	// (c) The PACK completion for an order id WES never planned is an INFO
 	// skip: marked processed, never dead-lettered.
 	eventually(t, "unknown-work-unit skip marked processed", func() bool { return processedRowExists(t, pool, packEvt) })
-	if !strings.Contains(logs.String(), "never planned") || !strings.Contains(logs.String(), "task_type=PACK") {
-		t.Fatalf("expected an INFO skip log for the PACK completion, got:\n%s", logs.String())
-	}
+	eventuallyLogged(t, logs, consumerExit, "INFO skip for the PACK completion",
+		"level=INFO", "never planned", "event_id="+packEvt, "task_type=PACK")
 
 	if processedRowExists(t, pool, stuckEvt) {
 		t.Fatal("a dead-lettered event's processed mark was committed — a later replay would be silently swallowed")

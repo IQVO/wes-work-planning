@@ -283,7 +283,7 @@ func (c *Consumer) dispatch(ctx, msgCtx context.Context, span trace.Span, topic 
 		c.logError(msgCtx, "invalid CloudEvent, sending to dead-letter topic",
 			"topic", topic, "partition", msg.Partition, "offset", msg.Offset,
 			"dlq_topic", topic+dlqTopicSuffix, "error", err)
-		if dlqErr := c.dlqPublish(ctx, topic, msg, err); dlqErr != nil {
+		if dlqErr := c.dlqPublish(msgCtx, topic, msg, err); dlqErr != nil {
 			return fmt.Errorf("kafka: publish to dead-letter topic: %w", dlqErr)
 		}
 		return nil
@@ -303,7 +303,7 @@ func (c *Consumer) dispatch(ctx, msgCtx context.Context, span trace.Span, topic 
 		c.logError(msgCtx, "exhausted retries, sending to dead-letter topic",
 			"topic", topic, "dlq_topic", topic+dlqTopicSuffix,
 			"id", env.ID(), "type", env.Type(), "attempts", maxHandlerAttempts, "error", err)
-		if dlqErr := c.dlqPublish(ctx, topic, msg, err); dlqErr != nil {
+		if dlqErr := c.dlqPublish(msgCtx, topic, msg, err); dlqErr != nil {
 			return fmt.Errorf("kafka: publish to dead-letter topic: %w", dlqErr)
 		}
 	}
@@ -328,8 +328,9 @@ func (c *Consumer) handleWithRetry(ctx context.Context, handle func(context.Cont
 
 // recordSpanError marks span as failed without changing any control flow.
 func recordSpanError(span trace.Span, err error) {
-	span.RecordError(err)
-	span.SetStatus(codes.Error, err.Error())
+	text := sanitizeErr(err)
+	span.RecordError(errors.New(text))
+	span.SetStatus(codes.Error, text)
 }
 
 // logError emits a structured ERROR record (ADR-0023: a DLQ hand-off is an

@@ -27,9 +27,8 @@ import (
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/riandyrn/otelchi"
-	otelchimetric "github.com/riandyrn/otelchi/metric"
 
+	"github.com/claudioed/wes-work-planning/internal/adapters/httpobs"
 	inbounda2a "github.com/claudioed/wes-work-planning/internal/adapters/inbound/a2a"
 	outboundkafka "github.com/claudioed/wes-work-planning/internal/adapters/outbound/kafka"
 	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/postgres"
@@ -280,24 +279,7 @@ func serveA2A(logger *slog.Logger, srv *http.Server) error {
 // attributes.
 func newRouter(a2aHandler http.Handler, card *a2a.AgentCard, serviceName string) http.Handler {
 	r := chi.NewRouter()
-	metricCfg := otelchimetric.NewBaseConfig(serviceName)
-	// Probe endpoints (/healthz) fire every few seconds per pod; excluding them
-	// from otelchi spans and the otelchimetric RED histogram keeps dashboards and
-	// traces free of health-check noise.
-	r.Use(otelchi.Middleware(serviceName, otelchi.WithChiRoutes(r),
-		otelchi.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/healthz" })))
-	requestDuration := otelchimetric.NewServerRequestDuration(metricCfg)
-	r.Use(func(next http.Handler) http.Handler {
-		instrumented := requestDuration(next)
-		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			if req.URL.Path == "/healthz" {
-				next.ServeHTTP(w, req)
-				return
-			}
-			instrumented.ServeHTTP(w, req)
-		})
-	})
-	r.Use(otelchimetric.NewServerActiveRequests(metricCfg))
+	httpobs.UseObservability(r, r, serviceName, slog.Default())
 	r.Get("/healthz", healthz)
 	r.Handle(a2asrv.WellKnownAgentCardPath, a2asrv.NewStaticAgentCardHandler(card))
 	r.Handle("/a2a", a2aHandler)

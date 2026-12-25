@@ -7,6 +7,8 @@ import (
 	"time"
 
 	kafkago "github.com/segmentio/kafka-go"
+
+	"github.com/claudioed/wes-work-planning/internal/adapters/kafka/otelkafka"
 )
 
 // Kafka headers stamped on every dead-lettered message so operators can
@@ -105,6 +107,22 @@ type dlqMessageWriter interface {
 // milliseconds. Any other error -- or exhausting the budget -- is returned,
 // so the caller still refuses to commit the offset (no message loss).
 func writeDLQ(ctx context.Context, w dlqMessageWriter, msg kafkago.Message) error {
+	// One producer span per dead-lettered message, child of the failed consume
+	// span carried by ctx; it replaces the copied source traceparent.
+	topic := otelkafka.NewHeaderCarrier(&msg.Headers).Get(hdrDLQSourceTopic) + dlqTopicSuffix
+	ctx, span := otelkafka.StartPublishSpan(ctx, topic)
+	defer span.End()
+	msg.Headers = append([]kafkago.Header{}, msg.Headers...)
+	otelkafka.Inject(ctx, &msg)
+
+	err := writeWhenReady(ctx, w, msg)
+	if err != nil {
+		recordSpanError(span, err)
+	}
+	return err
+}
+
+func writeWhenReady(ctx context.Context, w dlqMessageWriter, msg kafkago.Message) error {
 	var err error
 	for attempt := 0; attempt < dlqTopicReadyAttempts; attempt++ {
 		if err = w.WriteMessages(ctx, msg); err == nil || !isTopicNotReady(err) {

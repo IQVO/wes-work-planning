@@ -17,7 +17,7 @@ func (c *Consumer) handleWorkforceEvent(ctx context.Context, env ce.Event) error
 	}
 
 	var data shiftPlanCommittedData
-	if err := env.DataAs(&data); err != nil {
+	if err := cloudevents.DataAs(env, &data); err != nil {
 		return err
 	}
 	pathId, err := shared.NewPathId(data.PathId)
@@ -59,7 +59,7 @@ func (c *Consumer) handleInventoryEvent(ctx context.Context, env ce.Event) error
 	}
 
 	var data inventoryEventData
-	if err := env.DataAs(&data); err != nil {
+	if err := cloudevents.DataAs(env, &data); err != nil {
 		return err
 	}
 
@@ -92,7 +92,7 @@ func (c *Consumer) handleFulfillmentEvent(ctx context.Context, env ce.Event) err
 	}
 
 	var data taskCompletedData
-	if err := env.DataAs(&data); err != nil {
+	if err := cloudevents.DataAs(env, &data); err != nil {
 		return err
 	}
 
@@ -131,7 +131,7 @@ func (c *Consumer) handleOrderManagementEvent(ctx context.Context, env ce.Event)
 	}
 
 	var data orderAllocatedData
-	if err := env.DataAs(&data); err != nil {
+	if err := cloudevents.DataAs(env, &data); err != nil {
 		return err
 	}
 
@@ -175,7 +175,7 @@ func (c *Consumer) handleNetworkDemandEvent(ctx context.Context, env ce.Event) e
 	}
 
 	var data workDemandReleasedData
-	if err := env.DataAs(&data); err != nil {
+	if err := cloudevents.DataAs(env, &data); err != nil {
 		return err
 	}
 
@@ -208,7 +208,7 @@ func (c *Consumer) handleSlottingEvent(ctx context.Context, env ce.Event) error 
 	}
 
 	var data slotPlanApprovedData
-	if err := env.DataAs(&data); err != nil {
+	if err := cloudevents.DataAs(env, &data); err != nil {
 		return err
 	}
 	moves := make([]usecases.SlotPlanMove, len(data.Moves))

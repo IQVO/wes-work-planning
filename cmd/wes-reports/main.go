@@ -85,9 +85,6 @@ func run() error {
 	}); err != nil {
 		return err
 	}
-	if err := analyticsstore.RecordPoolStats(pool); err != nil {
-		logger.Error("analytics pgxpool metrics unavailable", "error", err)
-	}
 
 	handlers := &inboundhttp.ReportsHandlers{Store: analyticsstore.NewPostgresReport(pool)}
 	router := inboundhttp.NewReportsRouter(handlers, otelServiceName, logger)

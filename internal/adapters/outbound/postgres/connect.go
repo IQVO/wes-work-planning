@@ -74,5 +74,13 @@ func ConnectWithLimits(ctx context.Context, databaseURL string, maxConns int32, 
 		_, err := conn.Exec(ctx, fmt.Sprintf("SET statement_timeout = '%s'", statementTimeout))
 		return err
 	}
-	return pgxpool.NewWithConfig(ctx, cfg)
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := otelpgx.RecordStats(pool); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("record pgxpool stats: %w", err)
+	}
+	return pool, nil
 }

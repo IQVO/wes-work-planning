@@ -284,7 +284,7 @@ func TestPartJSON(t *testing.T) {
 }
 
 func TestProblemFromUseCaseUnexpectedError(t *testing.T) {
-	p := problemFromUseCase(boomError{})
+	p := problemFromUseCase(context.Background(), boomError{})
 	if p == nil || p.Status != 500 {
 		t.Fatalf("unexpected error must map to a 500 problem, got %+v", p)
 	}

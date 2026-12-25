@@ -99,11 +99,13 @@ func newPoolWithLimits(ctx context.Context, databaseURL string, maxConns int32, 
 		_, err := conn.Exec(ctx, fmt.Sprintf("SET statement_timeout = '%s'", statementTimeout))
 		return err
 	}
-	return pgxpool.NewWithConfig(ctx, cfg)
-}
-
-// RecordPoolStats registers observable gauges for pool's connection counts on
-// the global MeterProvider, mirroring the OLTP postgres pool stats.
-func RecordPoolStats(pool *pgxpool.Pool) error {
-	return otelpgx.RecordStats(pool)
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := otelpgx.RecordStats(pool); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("record pgxpool stats: %w", err)
+	}
+	return pool, nil
 }

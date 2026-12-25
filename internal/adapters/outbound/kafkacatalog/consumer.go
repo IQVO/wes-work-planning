@@ -47,6 +47,7 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/claudioed/wes-work-planning/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/wes-work-planning/internal/adapters/kafka/consumespan"
 	"github.com/claudioed/wes-work-planning/internal/domain/pathcatalog"
 )
 
@@ -305,17 +306,30 @@ func (c *Consumer) Run(ctx context.Context) error {
 			}
 			return err
 		}
-		if err := c.handle(msg); errors.Is(err, cloudevents.ErrNotCloudEvent) {
+		msgCtx, err := consumespan.Process(ctx, tracerName, msg, c.replayed(), func(context.Context) error {
+			return c.handle(msg)
+		})
+		if errors.Is(err, cloudevents.ErrNotCloudEvent) {
 			// Deterministic poison message (e.g. the retired flat
 			// envelope): WARN and move past it, never parse a legacy shape.
-			c.Logger.WarnContext(ctx, "skipping invalid CloudEvent on process-path catalogue topic",
+			c.Logger.WarnContext(msgCtx, "skipping invalid CloudEvent on process-path catalogue topic",
 				"topic", msg.Topic, "offset", msg.Offset, "partition", msg.Partition, "error", sanitizeErr(err))
 		} else if err != nil {
-			c.Logger.ErrorContext(ctx, "process-path catalogue message handling failed",
+			c.Logger.ErrorContext(msgCtx, "process-path catalogue message handling failed",
 				"topic", msg.Topic, "offset", msg.Offset, "partition", msg.Partition, "error", sanitizeErr(err))
 		}
 		c.checkReady(msg)
 	}
+}
+
+// tracerName is the instrumentation scope of the catalogue consume spans.
+const tracerName = "github.com/claudioed/wes-work-planning/internal/adapters/outbound/kafkacatalog"
+
+// replayed reports whether the boot replay of the topic is over.
+func (c *Consumer) replayed() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.ready
 }
 
 func (c *Consumer) checkReady(msg kafkago.Message) {
@@ -349,13 +363,13 @@ func (c *Consumer) handle(msg kafkago.Message) error {
 	switch evt.Type() {
 	case eventTypeCreated, eventTypeUpdated:
 		var data pathData
-		if err := evt.DataAs(&data); err != nil {
+		if err := cloudevents.DataAs(evt, &data); err != nil {
 			return fmt.Errorf("kafkacatalog: unmarshal %s data: %w", evt.Type(), err)
 		}
 		c.applyUpsert(data)
 	case eventTypeDeactivated:
 		var data pathData
-		if err := evt.DataAs(&data); err != nil {
+		if err := cloudevents.DataAs(evt, &data); err != nil {
 			return fmt.Errorf("kafkacatalog: unmarshal %s data: %w", evt.Type(), err)
 		}
 		c.applyDeactivated(data.PathId)

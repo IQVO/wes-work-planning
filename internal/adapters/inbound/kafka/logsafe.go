@@ -1,9 +1,12 @@
 package kafka
 
 import (
+	"errors"
 	"log/slog"
 	"reflect"
 	"strings"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Event-derived values (CloudEvent ids, types, subjects, payload fields, decode
@@ -15,10 +18,16 @@ func sanitizeLog(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "\r", ""), "\n", "")
 }
 
-// sanitizeErr is sanitizeLog for an error's text ("" for a nil error).
+// sanitizeErr is the loggable text of an error ("" for a nil error). A Postgres
+// error message can quote a column value, so only its SQLSTATE is reported; the
+// full cause stays in the x-dlq-error header.
 func sanitizeErr(err error) string {
 	if err == nil {
 		return ""
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return "postgres error SQLSTATE " + sanitizeLog(pgErr.Code)
 	}
 	return sanitizeLog(err.Error())
 }

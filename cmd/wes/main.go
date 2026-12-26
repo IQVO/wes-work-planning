@@ -19,6 +19,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/claudioed/wes-work-planning/internal/application/errdesc"
+
 	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/telemetry"
 	"github.com/claudioed/wes-work-planning/internal/automationenv"
 )
@@ -29,7 +31,7 @@ const serviceName = "wes-work-planning"
 
 func main() {
 	if err := run(context.Background()); err != nil {
-		slog.Error("service exited with error", "error", err)
+		slog.Error("service exited with error", "error", errdesc.Safe(err))
 		os.Exit(1)
 	}
 }
@@ -157,7 +159,7 @@ func setupTelemetry(otelServiceName string, logger *slog.Logger) (stop func(), e
 		// A failed final flush means the Collector was unreachable, not that
 		// the service failed — log it and let the process exit cleanly.
 		if err := shutdown(ctx); err != nil {
-			logger.Warn("telemetry shutdown did not flush cleanly", "error", err)
+			logger.Warn("telemetry shutdown did not flush cleanly", "error", errdesc.Safe(err))
 		}
 	}, nil
 }

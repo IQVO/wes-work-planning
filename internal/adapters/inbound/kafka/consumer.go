@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/claudioed/wes-work-planning/internal/application/errdesc"
+
 	"github.com/cenkalti/backoff/v4"
 	ce "github.com/cloudevents/sdk-go/v2/event"
 	kafkago "github.com/segmentio/kafka-go"
@@ -282,7 +284,7 @@ func (c *Consumer) dispatch(ctx, msgCtx context.Context, span trace.Span, topic 
 		recordSpanError(span, err)
 		c.logError(msgCtx, "invalid CloudEvent, sending to dead-letter topic",
 			"topic", topic, "partition", msg.Partition, "offset", msg.Offset,
-			"dlq_topic", topic+dlqTopicSuffix, "error", err)
+			"dlq_topic", topic+dlqTopicSuffix, "error", errdesc.Safe(err))
 		if dlqErr := c.dlqPublish(msgCtx, topic, msg, err); dlqErr != nil {
 			return fmt.Errorf("kafka: publish to dead-letter topic: %w", dlqErr)
 		}
@@ -302,7 +304,7 @@ func (c *Consumer) dispatch(ctx, msgCtx context.Context, span trace.Span, topic 
 		recordSpanError(span, err)
 		c.logError(msgCtx, "exhausted retries, sending to dead-letter topic",
 			"topic", topic, "dlq_topic", topic+dlqTopicSuffix,
-			"id", env.ID(), "type", env.Type(), "attempts", maxHandlerAttempts, "error", err)
+			"id", env.ID(), "type", env.Type(), "attempts", maxHandlerAttempts, "error", errdesc.Safe(err))
 		if dlqErr := c.dlqPublish(msgCtx, topic, msg, err); dlqErr != nil {
 			return fmt.Errorf("kafka: publish to dead-letter topic: %w", dlqErr)
 		}

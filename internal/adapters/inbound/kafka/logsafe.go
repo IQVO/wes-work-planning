@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/claudioed/wes-work-planning/internal/application/errdesc"
+
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/claudioed/wes-work-planning/internal/domain/automation"
@@ -37,11 +39,10 @@ func sanitizeErr(err error) string {
 	msg := err.Error()
 	for _, sentinel := range valueQuoting {
 		if errors.Is(err, sentinel) {
-			msg = quoted.ReplaceAllString(msg, `"redacted"`)
-			break
+			return sanitizeLog(quoted.ReplaceAllString(msg, `"redacted"`))
 		}
 	}
-	return sanitizeLog(msg)
+	return sanitizeLog(errdesc.Safe(err))
 }
 
 var quoted = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)

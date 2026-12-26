@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/claudioed/wes-work-planning/internal/application/errdesc"
+
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -19,5 +21,5 @@ func loggable(err error) string {
 	if errors.As(err, &pgErr) {
 		return "postgres error SQLSTATE " + logReplacer.Replace(pgErr.Code)
 	}
-	return logReplacer.Replace(err.Error())
+	return logReplacer.Replace(errdesc.Safe(err))
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/claudioed/wes-work-planning/internal/application/errdesc"
+
 	"github.com/go-logr/logr"
 )
 
@@ -36,7 +38,7 @@ func (s *slogSink) Info(_ int, msg string, keysAndValues ...any) {
 }
 
 func (s *slogSink) Error(err error, msg string, keysAndValues ...any) {
-	s.logger.Debug(msg, append(s.args(keysAndValues), "error", err)...)
+	s.logger.Debug(msg, append(s.args(keysAndValues), "error", errdesc.Safe(err))...)
 }
 
 func (s *slogSink) WithValues(keysAndValues ...any) logr.LogSink {

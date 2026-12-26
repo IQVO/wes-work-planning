@@ -13,14 +13,17 @@ package kafka
 // drifts from IQVO/fulfillment-execution@develop).
 //
 // Pin provenance: the copy equals IQVO/fulfillment-execution develop's
-// apis/asyncapi.yaml (last changed 04c8565), copied byte for byte. Since
-// the previous copy the producer documents
-// warehouse.equipment-management.events (EquipmentSignedOn,
-// EquipmentSignedOff, EquipmentAvailabilityChanged: its own consumption
-// of equipment-management); this context reads none of it and the three
-// messages are deliberately ignored, pinned by
-// consumer_contract_fulfillment_ignored_test.go. Nothing on
-// warehouse.fulfillment.events changed.
+// apis/asyncapi.yaml (last changed 587859c), copied byte for byte. Since
+// the previous copy the producer documents TaskLeaseReleased (a leased
+// task went back to the pool because its equipment left the station) on
+// warehouse.fulfillment.events and warehouse.fulfillment.analytics. This
+// context acts only on TaskCompleted, so the message is deliberately
+// ignored, pinned by consumer_contract_fulfillment_ignored_test.go with the
+// producer's example run through the real decoder and handler. The
+// TaskCompleted message and its examples did not change. The earlier copy
+// added warehouse.equipment-management.events (EquipmentSignedOn,
+// EquipmentSignedOff, EquipmentAvailabilityChanged: the producer's own
+// consumption of equipment-management), likewise deliberately ignored.
 //
 // Golden fixtures come from the producer spec's OWN examples — including
 // the RELOCATE and REPLENISH task examples whose work units this context

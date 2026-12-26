@@ -10,6 +10,12 @@ package kafka
 // and forces someone to rule on the new message, and every example the
 // producer documents is run through the real decode and the real
 // fulfillment handler to show it changes nothing in this service.
+//
+// The same holds for TaskLeaseReleased, which the producer publishes on
+// warehouse.fulfillment.events itself (the topic this context reads) when a
+// leased task goes back to the pool because its equipment left the station.
+// This context acts only on TaskCompleted, so that message is deliberately
+// ignored by handleFulfillmentEvent; the second test below pins that.
 
 import (
 	"context"
@@ -88,13 +94,45 @@ func runIgnoredEquipmentExample(t *testing.T, ex pinnedExample, wantType string)
 	const unitId = "wu-equipment-ignored"
 	consumer, workUnits := newFulfillmentContractFixture(t, unitId)
 	if err := consumer.handleFulfillmentEvent(context.Background(), evt); err != nil {
-		t.Fatalf("an ignored equipment-management event must be skipped, not an error: %v", err)
+		t.Fatalf("a deliberately ignored event must be skipped, not an error: %v", err)
 	}
 	unit, err := workUnits.FindById(context.Background(), unitId)
 	if err != nil {
 		t.Fatalf("work unit lookup: %v", err)
 	}
 	if unit.State() == workunit.Completed {
-		t.Errorf("an equipment-management event completed a work unit")
+		t.Errorf("a deliberately ignored event completed a work unit")
+	}
+}
+
+const (
+	pinnedFulfillmentLeaseReleasedMessage = "TaskLeaseReleased"
+	pinnedFulfillmentLeaseReleasedType    = "com.warehouse.wes.fulfillment-execution.task.TaskLeaseReleased"
+)
+
+// TaskLeaseReleased sits on the channel this context reads and is not ours:
+// the pinned spec documents it there, the producer's own example decodes
+// through the real cloudevents.Decode, and the real handler skips it with a
+// nil error and completes nothing.
+func TestPinnedFulfillmentSpec_TaskLeaseReleasedIsDeliberatelyIgnored(t *testing.T) {
+	doc := loadPinnedAsyncAPI(t, pinnedFulfillmentSpec)
+
+	documented := doc.documentedTypes(t, cloudevents.TopicFulfillmentEvents)
+	if !documented[pinnedFulfillmentLeaseReleasedType] {
+		t.Fatalf("pinned spec no longer documents %s on %s (documented: %v): rule on the change",
+			pinnedFulfillmentLeaseReleasedType, cloudevents.TopicFulfillmentEvents, documented)
+	}
+	if cloudevents.TypeTaskCompleted == pinnedFulfillmentLeaseReleasedType {
+		t.Fatalf("TaskCompleted and TaskLeaseReleased share a type")
+	}
+
+	msg := doc.message(t, pinnedFulfillmentLeaseReleasedMessage)
+	if len(msg.Examples) == 0 {
+		t.Fatalf("pinned spec documents %s without an example", pinnedFulfillmentLeaseReleasedMessage)
+	}
+	for _, ex := range msg.Examples {
+		t.Run(ex.Name, func(t *testing.T) {
+			runIgnoredEquipmentExample(t, ex, pinnedFulfillmentLeaseReleasedType)
+		})
 	}
 }

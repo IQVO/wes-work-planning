@@ -90,7 +90,7 @@ CloudEvents `id`.
 3. **Refresh the pin.** `testdata/workforce-management.asyncapi.yaml` equals
    IQVO/workforce-management develop's `apis/asyncapi.yaml` (last changed
    276410f) and `testdata/fulfillment-execution.asyncapi.yaml` equals
-   IQVO/fulfillment-execution develop's (last changed 04c8565), both copied
+   IQVO/fulfillment-execution develop's (last changed 587859c), both copied
    verbatim, so `pinned_contract_gate.py` passes again. In that
    workforce-management file no `ShiftPlanCommitted` example or schema carries
    `scheduled_shift_id` yet.
@@ -99,6 +99,11 @@ CloudEvents `id`.
    equipment-management); this context subscribes to none of it, so those three
    messages are deliberately ignored, and a test pins the list and runs the
    producer's examples through the fulfillment handler.
+   The copy also documents `TaskLeaseReleased` on
+   `warehouse.fulfillment.events` (a leased task returned to the pool because its
+   equipment left the station); this context acts only on `TaskCompleted`, which
+   did not change, so that message is deliberately ignored too, and a test runs
+   the producer's example through the real decoder and handler.
 4. **Pin both fields during the window.**
    `consumer_contract_workforce_scheduled_shift_test.go` holds two separate
    checks. (a) *Well-formed*: when the producer's pinned `ShiftPlanCommittedEvent`

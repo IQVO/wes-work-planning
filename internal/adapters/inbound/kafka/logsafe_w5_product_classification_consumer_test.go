@@ -19,7 +19,7 @@ func TestProductClassificationConsumerLogsNoEventDerivedLineBreaks(t *testing.T)
 	rec := newCRLFRecorder()
 	c := &ProductClassificationConsumer{logger: slog.New(rec)}
 	ctx := context.Background()
-	_, _ = c.decode(ctx, kafkago.Message{Topic: "logsafe.topic", Value: []byte("not a CloudEvent" + crlfForged)})
+	_, _, _ = c.decode(ctx, kafkago.Message{Topic: "logsafe.topic", Value: []byte("not a CloudEvent" + crlfForged)})
 	b, err := json.Marshal(map[string]any{
 		"specversion": "1.0", "id": "id" + crlfForged, "type": cloudevents.TypeProductClassified, "source": "urn:logsafe",
 		"subject": "subject" + crlfForged, "datacontenttype": "application/json",
@@ -28,6 +28,6 @@ func TestProductClassificationConsumerLogsNoEventDerivedLineBreaks(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = c.decode(ctx, kafkago.Message{Topic: "logsafe.topic", Key: []byte("key" + crlfForged), Value: b})
+	_, _, _ = c.decode(ctx, kafkago.Message{Topic: "logsafe.topic", Key: []byte("key" + crlfForged), Value: b})
 	rec.assertNoLineBreaks(t, 2)
 }

@@ -8,7 +8,6 @@ import (
 
 	kafkago "github.com/segmentio/kafka-go"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/codes"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 
 	"github.com/claudioed/wes-work-planning/internal/adapters/kafka/cloudevents"
@@ -91,11 +90,11 @@ func (c *AnalyticsConsumer) Run(ctx context.Context) error {
 			if errors.Is(err, cloudevents.ErrNotCloudEvent) {
 				// Deterministic poison message (e.g. the retired flat
 				// envelope): skip it — ReadMessage already committed.
-				c.Logger.WarnContext(ctx, "skipping invalid CloudEvent on analytics topic",
+				c.Logger.WarnContext(spanContextOf(ctx, err), "skipping invalid CloudEvent on analytics topic",
 					"topic", msg.Topic, "partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
 				continue
 			}
-			c.Logger.ErrorContext(ctx, "analytics message handling failed", "error", sanitizeErr(err))
+			c.Logger.ErrorContext(spanContextOf(ctx, err), "analytics message handling failed", "error", sanitizeErr(err))
 		}
 	}
 }
@@ -117,9 +116,8 @@ func (c *AnalyticsConsumer) Handle(ctx context.Context, msg kafkago.Message) err
 	defer span.End()
 
 	if err := c.HandleMessage(msgCtx, msg.Value); err != nil {
-		span.RecordError(err)
-		span.SetStatus(codes.Error, err.Error())
-		return err
+		recordSpanError(span, err)
+		return withSpan(err, span)
 	}
 	return nil
 }
@@ -158,7 +156,7 @@ func (c *AnalyticsConsumer) HandleMessage(ctx context.Context, raw []byte) error
 	}
 
 	var data analyticsData
-	if err := evt.DataAs(&data); err != nil {
+	if err := cloudevents.DataAs(evt, &data); err != nil {
 		return fmt.Errorf("analytics: decode data: %w", err)
 	}
 

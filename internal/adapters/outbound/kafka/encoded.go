@@ -4,7 +4,9 @@ import (
 	"context"
 
 	kafkago "github.com/segmentio/kafka-go"
+	"go.opentelemetry.io/otel/trace"
 
+	"github.com/claudioed/wes-work-planning/internal/adapters/kafka/otelkafka"
 	"github.com/claudioed/wes-work-planning/internal/domain/shared"
 )
 
@@ -86,10 +88,28 @@ func (s *RelaySink) Send(ctx context.Context, msgs ...Encoded) error {
 		return nil
 	}
 	out := make([]kafkago.Message, len(msgs))
+	spans := make([]trace.Span, len(msgs))
 	for i, m := range msgs {
 		out[i] = m.message(true)
+		out[i].Headers = append([]kafkago.Header{}, m.Headers...)
+		// The stored headers carry the context of the write that enqueued the
+		// message: publish as its child and pass the publish span on.
+		parent := otelkafka.Extract(ctx, &out[i])
+		spanCtx, span := otelkafka.StartPublishSpan(parent, m.Topic)
+		// A row stored without a context relays with its headers unchanged.
+		if trace.SpanContextFromContext(parent).IsValid() {
+			otelkafka.Inject(spanCtx, &out[i])
+		}
+		spans[i] = span
 	}
-	return s.writer.WriteMessages(ctx, out...)
+	err := s.writer.WriteMessages(ctx, out...)
+	for _, span := range spans {
+		if err != nil {
+			_ = recordErr(span, err)
+		}
+		span.End()
+	}
+	return err
 }
 
 // Close releases the underlying writer.

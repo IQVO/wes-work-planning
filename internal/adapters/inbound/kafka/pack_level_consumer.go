@@ -235,17 +235,18 @@ func (c *PackLevelConsumer) settle(ctx context.Context, msg kafkago.Message) err
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	c.logger.ErrorContext(ctx, "pack level event is poison, sending to dead-letter topic",
+	logCtx := spanContextOf(ctx, err)
+	c.logger.ErrorContext(logCtx, "pack level event is poison, sending to dead-letter topic",
 		"topic", c.topic, "partition", msg.Partition, "offset", msg.Offset, "dlq_topic", c.topic+dlqTopicSuffix, "error", sanitizeErr(err))
 	headers := append([]kafkago.Header{}, msg.Headers...)
 	headers = append(headers,
 		kafkago.Header{Key: hdrDLQSourceTopic, Value: []byte(c.topic)},
 		kafkago.Header{Key: "x-dlq-source-partition", Value: []byte(strconv.Itoa(msg.Partition))},
 		kafkago.Header{Key: "x-dlq-source-offset", Value: []byte(strconv.FormatInt(msg.Offset, 10))},
-		kafkago.Header{Key: hdrDLQError, Value: []byte(err.Error())},
+		kafkago.Header{Key: hdrDLQError, Value: []byte(sanitizeErr(err))},
 		kafkago.Header{Key: hdrDLQFailedAt, Value: []byte(time.Now().UTC().Format(time.RFC3339))},
 	)
-	if dlqErr := writeDLQ(ctx, c.dlq, kafkago.Message{Key: msg.Key, Value: msg.Value, Headers: headers}); dlqErr != nil {
+	if dlqErr := writeDLQ(logCtx, c.dlq, kafkago.Message{Key: msg.Key, Value: msg.Value, Headers: headers}); dlqErr != nil {
 		return fmt.Errorf("pack level consumer: publish to dead-letter topic: %w", dlqErr)
 	}
 	return nil
@@ -264,6 +265,7 @@ func (c *PackLevelConsumer) handle(ctx context.Context, msg kafkago.Message) err
 
 	env, err := cloudevents.Decode(msg.Value)
 	if err != nil {
+		recordSpanError(span, err)
 		c.logger.WarnContext(msgCtx, "skipping a message that is not a valid CloudEvent on the product-master topic",
 			"topic", c.topic, "partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
 		return nil
@@ -273,14 +275,14 @@ func (c *PackLevelConsumer) handle(ctx context.Context, msg kafkago.Message) err
 	req, ok, err := c.requestFor(env)
 	if err != nil {
 		recordSpanError(span, err)
-		return err
+		return withSpan(err, span)
 	}
 	if !ok {
 		return nil
 	}
 	if err := c.applyWithRetry(msgCtx, req); err != nil {
 		recordSpanError(span, err)
-		return err
+		return withSpan(err, span)
 	}
 	return nil
 }
@@ -312,7 +314,7 @@ func (c *PackLevelConsumer) requestFor(env ce.Event) (usecases.ObservePackLevelR
 
 func declaredRecord(env ce.Event) (productclassificationview.PackLevelRecord, error) {
 	var d productPackLevelDeclaredData
-	if err := env.DataAs(&d); err != nil {
+	if err := cloudevents.DataAs(env, &d); err != nil {
 		return productclassificationview.PackLevelRecord{}, fmt.Errorf("%w: %w", errBadPackLevelPayload, err)
 	}
 	return d.record()
@@ -320,7 +322,7 @@ func declaredRecord(env ce.Event) (productclassificationview.PackLevelRecord, er
 
 func retiredRecord(env ce.Event) (productclassificationview.PackLevelRecord, error) {
 	var d productPackLevelRetiredData
-	if err := env.DataAs(&d); err != nil {
+	if err := cloudevents.DataAs(env, &d); err != nil {
 		return productclassificationview.PackLevelRecord{}, fmt.Errorf("%w: %w", errBadPackLevelPayload, err)
 	}
 	if !validGTIN(d.GTIN) || d.Version < 1 || d.EffectiveTo.IsZero() {
@@ -331,7 +333,7 @@ func retiredRecord(env ce.Event) (productclassificationview.PackLevelRecord, err
 
 func measuredRecord(env ce.Event) (productclassificationview.PackLevelRecord, error) {
 	var d productPackLevelMeasuredData
-	if err := env.DataAs(&d); err != nil {
+	if err := cloudevents.DataAs(env, &d); err != nil {
 		return productclassificationview.PackLevelRecord{}, fmt.Errorf("%w: %w", errBadPackLevelPayload, err)
 	}
 	if !validGTIN(d.GTIN) || d.Version < 1 || !d.Dims.valid() {

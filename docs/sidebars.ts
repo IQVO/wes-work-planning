@@ -174,6 +174,8 @@ const sidebars: SidebarsConfig = {
         'adr/0054-agent-authority-levels',
         'adr/0055-cqs-peek-query-tools',
         'adr/0056-a2a-flow-status-and-backlog-resource-are-queries',
+        'adr/0058-scheduled-shift-id-tolerated-next-to-shift-id',
+        'adr/0059-fleet-observability-standard-v2',
       ],
     },
   ],

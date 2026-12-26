@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/wes-work-planning/internal/application/errdesc"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	inboundkafka "github.com/claudioed/wes-work-planning/internal/adapters/inbound/kafka"
@@ -52,7 +54,7 @@ const serviceName = "wes-projector"
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("wes-projector exited with error", "error", err)
+		slog.Error("wes-projector exited with error", "error", errdesc.Safe(err))
 		os.Exit(1)
 	}
 }
@@ -76,7 +78,7 @@ func run() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := shutdownTelemetry(ctx); err != nil {
-			logger.Warn("telemetry shutdown did not flush cleanly", "error", err)
+			logger.Warn("telemetry shutdown did not flush cleanly", "error", errdesc.Safe(err))
 		}
 	}()
 
@@ -96,9 +98,6 @@ func run() error {
 		return err
 	}
 	defer pool.Close()
-	if err := analyticsstore.RecordPoolStats(pool); err != nil {
-		logger.Error("analytics pgxpool metrics unavailable", "error", err)
-	}
 
 	projection := analyticsstore.NewPostgresProjection(pool)
 	consumed := analyticsstore.NewConsumedEventsRepo(pool)
@@ -115,7 +114,7 @@ func run() error {
 	go func() {
 		logger.Info("projector admin server listening", "addr", adminAddr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logger.Error("projector admin server failed", "error", err)
+			logger.Error("projector admin server failed", "error", errdesc.Safe(err))
 		}
 	}()
 
@@ -123,7 +122,7 @@ func run() error {
 	go func() {
 		logger.Info("analytics consumer starting", "topic", outboundkafka.AnalyticsTopic, "group", inboundkafka.AnalyticsConsumerGroup, "brokers", kafkaBrokers)
 		if err := consumer.Run(consumerCtx); err != nil {
-			logger.Error("analytics consumer stopped", "error", err)
+			logger.Error("analytics consumer stopped", "error", errdesc.Safe(err))
 		}
 	}()
 

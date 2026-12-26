@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/claudioed/wes-work-planning/internal/application/errdesc"
+
 	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/filecatalog"
 	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/kafkacatalog"
 	"github.com/claudioed/wes-work-planning/internal/application/ports"
@@ -54,7 +56,7 @@ func wireKafkaCatalogue(kafkaBrokers string, catalogueConsumerCtx context.Contex
 	go func() {
 		logger.Info("process-path catalogue consumer running", "topic", kafkacatalog.Topic)
 		if err := kafkaCatalogue.Run(catalogueConsumerCtx); err != nil {
-			logger.Error("process-path catalogue consumer stopped", "error", err)
+			logger.Error("process-path catalogue consumer stopped", "error", errdesc.Safe(err))
 		}
 	}()
 

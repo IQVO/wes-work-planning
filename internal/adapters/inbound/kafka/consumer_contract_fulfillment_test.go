@@ -12,6 +12,16 @@ package kafka
 // contracts/pinned.json; the pinned-contracts CI job fails when the copy
 // drifts from IQVO/fulfillment-execution@develop).
 //
+// Pin provenance: the copy equals IQVO/fulfillment-execution develop's
+// apis/asyncapi.yaml (last changed 04c8565), copied byte for byte. Since
+// the previous copy the producer documents
+// warehouse.equipment-management.events (EquipmentSignedOn,
+// EquipmentSignedOff, EquipmentAvailabilityChanged: its own consumption
+// of equipment-management); this context reads none of it and the three
+// messages are deliberately ignored, pinned by
+// consumer_contract_fulfillment_ignored_test.go. Nothing on
+// warehouse.fulfillment.events changed.
+//
 // Golden fixtures come from the producer spec's OWN examples — including
 // the RELOCATE and REPLENISH task examples whose work units this context
 // itself planned (slot-plan-7-move-3, replenish-req-9): each is run

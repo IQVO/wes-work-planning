@@ -7,6 +7,8 @@ import (
 	"github.com/exaring/otelpgx"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/pgtrace"
 )
 
 // MaxConns is the analytics writer's (cmd/wes-projector) per-process
@@ -88,7 +90,7 @@ func newPoolWithLimits(ctx context.Context, databaseURL string, maxConns int32, 
 	cfg.MaxConns = maxConns
 	// See postgres.Connect for why WithQuerySpanNamePrefix is needed with
 	// otelpgx v0.12.0+ (default flipped); kept in sync with the OLTP pool.
-	cfg.ConnConfig.Tracer = otelpgx.NewTracer(otelpgx.WithQuerySpanNamePrefix())
+	cfg.ConnConfig.Tracer = pgtrace.New(otelpgx.WithQuerySpanNamePrefix())
 	if readOnly {
 		if cfg.ConnConfig.RuntimeParams == nil {
 			cfg.ConnConfig.RuntimeParams = map[string]string{}
@@ -99,11 +101,13 @@ func newPoolWithLimits(ctx context.Context, databaseURL string, maxConns int32, 
 		_, err := conn.Exec(ctx, fmt.Sprintf("SET statement_timeout = '%s'", statementTimeout))
 		return err
 	}
-	return pgxpool.NewWithConfig(ctx, cfg)
-}
-
-// RecordPoolStats registers observable gauges for pool's connection counts on
-// the global MeterProvider, mirroring the OLTP postgres pool stats.
-func RecordPoolStats(pool *pgxpool.Pool) error {
-	return otelpgx.RecordStats(pool)
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := otelpgx.RecordStats(pool); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("record pgxpool stats: %w", err)
+	}
+	return pool, nil
 }

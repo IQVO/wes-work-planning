@@ -296,6 +296,60 @@ channels:
       message:
         $ref: "#/components/messages/LabourPlanCommitted"
 
+  warehouse.workforce-scheduling.events:
+    description: |
+      workforce-scheduling's integration topic (its ADR 0009; the
+      `QualificationTopic` constant in
+      `internal/adapters/inbound/kafka/qualification_consumer.go`), CONSUMED by
+      this service, not published: `source=/warehouse/workforce-scheduling`,
+      key and `subject` = the associate id. This service acts ONLY on
+      `QualificationGranted` and `QualificationRevoked` (ADR 0047) and commits
+      past every other type on the topic (`ShiftScheduled`, `ShiftCancelled`).
+      The consumer runs in `cmd/workforce` only, on the STABLE, shared consumer
+      group of the OPTIONAL `QUALIFICATION_CONSUMER_GROUP` (unset = the
+      consumer is off), starting a new group at the earliest offset;
+      `cmd/mcp` and `cmd/a2a` read the copy and never consume. This channel
+      mirrors workforce-scheduling's own apis/asyncapi.yaml read-only, which is
+      pinned in `contracts/pinned.json`.
+    subscribe:
+      operationId: consumeWorkforceSchedulingEvents
+      summary: Keep the local copy of the associates' qualifications current.
+      description: |
+        Upsert `associate_qualifications` (one row per `associate_id` and
+        `qualification`, the name compared byte for byte: never trimmed,
+        never case-folded, never normalised) only when the message's
+        `version` is greater than the one held FOR THAT NAME; an equal or lower
+        version is a no-op. `version` belongs to the producer's whole work
+        profile, so a lower-versioned grant of another name is still news and
+        the versions received are not consecutive. A `QualificationRevoked`
+        that arrives before its grant is stored as a tombstone at its version:
+        a later grant of a lower or equal version is refused, a higher one
+        grants again. A qualification expires by its dates: nothing is
+        published when `valid_until` passes, and the AssignLabor gate compares
+        the window (both ends inclusive; `valid_until` absent = does not
+        expire) with the UTC day of its clock, an interim limit until the
+        gate takes the shift's local date (ADR 0047). The claim on the
+        CloudEvents `id` and the upsert commit in one transaction, so a
+        redelivery is a no-op. A message that is not a valid CloudEvents 1.0
+        event or that breaks the contract (a `dataschema` other than the v1
+        URN of its own type, a subject that is not the associate id, a name or
+        an associate id that is not 1-64 bytes of text without a control
+        character or U+FFFD, a version outside 1..2147483647, a grant without
+        a valid `valid_from`, an inverted window) is dead-lettered at once to
+        `warehouse.workforce-scheduling.events.dlq`, counted as poison and
+        committed past. A failure that is not the message's fault (the
+        database is unreachable) is retried with a capped backoff and the
+        offset stays uncommitted: it is never dead-lettered. Read by the AssignLabor gate
+        (POST /associates/{id}/assignments), which accepts the union of this
+        copy and the deprecated certification list.
+      tags:
+        - name: workforce-scheduling
+          description: Consumed from the workforce-scheduling bounded context.
+      message:
+        oneOf:
+          - $ref: "#/components/messages/QualificationGranted"
+          - $ref: "#/components/messages/QualificationRevoked"
+
 components:
   messages:
     ShiftPlanCommitted:
@@ -1018,6 +1072,80 @@ components:
               installed_stations: 4
               heads_source: request
               version: 1
+
+    QualificationGranted:
+      name: QualificationGranted
+      title: Qualification Granted (from workforce-scheduling, consumed)
+      summary: A qualification was granted to an associate, or its window was renewed.
+      description: |
+        CONSUMED, not produced (ADR 0047). Pinned by workforce-scheduling's
+        apis/asyncapi.yaml: type
+        `com.warehouse.wms.workforce-scheduling.associate.QualificationGranted`
+        (the producer's subdomain segment is `wms`),
+        `source=/warehouse/workforce-scheduling`, subject and Kafka key = the
+        associate id, dataschema
+        `urn:warehouse:workforce-scheduling:events:QualificationGranted:v1`.
+        The full window of one qualification and the `version` of the
+        associate's work profile after the command.
+      contentType: application/cloudevents+json
+      tags:
+        - name: workforce-scheduling
+          description: Consumed from workforce-scheduling.
+      payload:
+        $ref: "#/components/schemas/QualificationGrantedEvent"
+      examples:
+        - name: granted
+          payload:
+            specversion: "1.0"
+            id: 9f7c2a1e-4b3d-4c5a-8e6f-1a2b3c4d5e04
+            source: /warehouse/workforce-scheduling
+            type: com.warehouse.wms.workforce-scheduling.associate.QualificationGranted
+            subject: EMP-1042
+            datacontenttype: application/json
+            dataschema: urn:warehouse:workforce-scheduling:events:QualificationGranted:v1
+            time: "2026-12-01T13:00:00Z"
+            data:
+              associate_id: EMP-1042
+              qualification: forklift
+              valid_from: "2026-12-01"
+              valid_until: "2027-11-30"
+              version: 2
+              occurred_at: "2026-12-01T13:00:00Z"
+    QualificationRevoked:
+      name: QualificationRevoked
+      title: Qualification Revoked (from workforce-scheduling, consumed)
+      summary: A qualification was taken away from an associate.
+      description: |
+        CONSUMED, not produced (ADR 0047). Pinned by workforce-scheduling's
+        apis/asyncapi.yaml: type
+        `com.warehouse.wms.workforce-scheduling.associate.QualificationRevoked`,
+        `source=/warehouse/workforce-scheduling`, subject and Kafka key = the
+        associate id, dataschema
+        `urn:warehouse:workforce-scheduling:events:QualificationRevoked:v1`.
+        It carries no window; revoked or expired, the qualification is removed.
+        When it arrives before its grant it is kept as a tombstone.
+      contentType: application/cloudevents+json
+      tags:
+        - name: workforce-scheduling
+          description: Consumed from workforce-scheduling.
+      payload:
+        $ref: "#/components/schemas/QualificationRevokedEvent"
+      examples:
+        - name: revoked
+          payload:
+            specversion: "1.0"
+            id: 9f7c2a1e-4b3d-4c5a-8e6f-1a2b3c4d5e07
+            source: /warehouse/workforce-scheduling
+            type: com.warehouse.wms.workforce-scheduling.associate.QualificationRevoked
+            subject: EMP-1042
+            datacontenttype: application/json
+            dataschema: urn:warehouse:workforce-scheduling:events:QualificationRevoked:v1
+            time: "2026-12-01T16:00:00Z"
+            data:
+              associate_id: EMP-1042
+              qualification: Pick-Ünï
+              version: 5
+              occurred_at: "2026-12-01T16:00:00Z"
 
   schemas:
     CloudEventBase:
@@ -1940,3 +2068,126 @@ components:
               type: integer
               minimum: 1
               description: +1 per accepted change of the key; the copy applies only a greater version.
+
+    QualificationGrantedEvent:
+      type: object
+      description: |
+        CloudEvents 1.0 envelope of workforce-scheduling's QualificationGranted, as consumed
+        here (not composed from CloudEventBase, whose `source` is this
+        service's own). Snake_case data, pinned by workforce-scheduling's
+        apis/asyncapi.yaml.
+      required: [specversion, id, source, type, subject, time, datacontenttype, dataschema, data]
+      properties:
+        specversion:
+          type: string
+          enum: ["1.0"]
+        id:
+          type: string
+          minLength: 1
+          description: CloudEvents id; the consumer's claim (dedupe) key.
+        source:
+          type: string
+          enum: ["/warehouse/workforce-scheduling"]
+        type:
+          type: string
+          const: "com.warehouse.wms.workforce-scheduling.associate.QualificationGranted"
+        subject:
+          type: string
+          minLength: 1
+          description: The associate id (also the Kafka key).
+        time:
+          type: string
+          format: date-time
+        datacontenttype:
+          type: string
+          enum: ["application/json"]
+        dataschema:
+          type: string
+          description: urn:warehouse:workforce-scheduling:events:QualificationGranted:v1
+        data:
+          type: object
+          required: [associate_id, qualification, valid_from, version, occurred_at]
+          properties:
+            associate_id:
+              type: string
+              minLength: 1
+              maxLength: 64
+              description: The opaque id of the associate; equal to the subject.
+            qualification:
+              type: string
+              minLength: 1
+              maxLength: 64
+              description: The qualification name, the certification string of this context. Compared byte for byte, case included; never trimmed or folded.
+            valid_from:
+              type: string
+              format: date
+              description: The first valid day, YYYY-MM-DD, inclusive.
+            valid_until:
+              type: string
+              format: date
+              description: The last valid day, YYYY-MM-DD, inclusive. Absent when the qualification does not expire.
+            version:
+              type: integer
+              minimum: 2
+              description: The version of the producer's work profile after the command; the copy applies it only when greater than the one held for that name.
+            occurred_at:
+              type: string
+              format: date-time
+              description: Not kept by this service.
+    QualificationRevokedEvent:
+      type: object
+      description: |
+        CloudEvents 1.0 envelope of workforce-scheduling's QualificationRevoked, as consumed
+        here (not composed from CloudEventBase, whose `source` is this
+        service's own). Snake_case data, pinned by workforce-scheduling's
+        apis/asyncapi.yaml.
+      required: [specversion, id, source, type, subject, time, datacontenttype, dataschema, data]
+      properties:
+        specversion:
+          type: string
+          enum: ["1.0"]
+        id:
+          type: string
+          minLength: 1
+          description: CloudEvents id; the consumer's claim (dedupe) key.
+        source:
+          type: string
+          enum: ["/warehouse/workforce-scheduling"]
+        type:
+          type: string
+          const: "com.warehouse.wms.workforce-scheduling.associate.QualificationRevoked"
+        subject:
+          type: string
+          minLength: 1
+          description: The associate id (also the Kafka key).
+        time:
+          type: string
+          format: date-time
+        datacontenttype:
+          type: string
+          enum: ["application/json"]
+        dataschema:
+          type: string
+          description: urn:warehouse:workforce-scheduling:events:QualificationRevoked:v1
+        data:
+          type: object
+          required: [associate_id, qualification, version, occurred_at]
+          properties:
+            associate_id:
+              type: string
+              minLength: 1
+              maxLength: 64
+              description: The opaque id of the associate; equal to the subject.
+            qualification:
+              type: string
+              minLength: 1
+              maxLength: 64
+              description: The qualification name, the certification string of this context. Compared byte for byte, case included; never trimmed or folded.
+            version:
+              type: integer
+              minimum: 2
+              description: The version of the producer's work profile after the command; the copy applies it only when greater than the one held for that name.
+            occurred_at:
+              type: string
+              format: date-time
+              description: Not kept by this service.

@@ -131,7 +131,11 @@ never parsed as a legacy shape.
    projected into the read-only `LaborPlanObserved` (`internal/domain/laborview/`),
    keyed by `path_id`. **Not** fed into this service's own
    `ShiftPlan`/`PathPlan` aggregate (ADR-0006 — same term, different bounded
-   context).
+   context). `data` may carry the optional `scheduled_shift_id` next to
+   `shift_id` (ADR-0058): tolerated in any JSON value the envelope accepts
+   (nesting beyond the decoder's 10000-level limit is refused at the envelope,
+   as for any key), never read, stored or forwarded; it never rejects a plan
+   the legacy fields accept.
 2. `warehouse.inventory.events`,
    `com.warehouse.wms.inventory-storage.reservation.StockReserved` /
    `com.warehouse.wms.inventory-storage.reservation.ReservationRevoked` → projected into `UsableInventoryObserved`

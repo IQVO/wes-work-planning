@@ -540,7 +540,7 @@ Events are always written to the transactional outbox and relayed here;
 ### Consumes
 
 - Topic `warehouse.workforce.events`, event type `ShiftPlanCommitted` —
-  `data`: `{"building_id","shift_id","path_id","planned_heads","planned_rate","planned_hours"}`.
+  `data`: `{"building_id","shift_id","path_id","planned_heads","planned_rate","planned_hours"}` (+ the optional `scheduled_shift_id`, tolerated in any JSON value the envelope accepts and never stored, ADR-0058).
   Projected into the `LaborPlanObserved` read model
   (`GET /paths/{pathId}/labor-plan-view`), a pure projection: this context
   holds no shift plan of its own since ADR-0049 (the plan is

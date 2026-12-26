@@ -160,7 +160,10 @@ func (c *ProductClassificationConsumer) handle(ctx context.Context, msg kafkago.
 	)
 	defer span.End()
 
-	req, ok := c.decode(msgCtx, msg)
+	req, ok, err := c.decode(msgCtx, msg)
+	if err != nil {
+		recordSpanError(span, err)
+	}
 	if !ok {
 		return nil
 	}
@@ -173,25 +176,25 @@ func (c *ProductClassificationConsumer) handle(ctx context.Context, msg kafkago.
 }
 
 // decode turns msg into a use-case request; ok=false means "commit past it".
-func (c *ProductClassificationConsumer) decode(ctx context.Context, msg kafkago.Message) (usecases.ObserveProductClassificationRequest, bool) {
+func (c *ProductClassificationConsumer) decode(ctx context.Context, msg kafkago.Message) (usecases.ObserveProductClassificationRequest, bool, error) {
 	env, err := cloudevents.Decode(msg.Value)
 	if err != nil {
 		c.logger.WarnContext(ctx, "skipping invalid CloudEvent on product-master topic",
 			"topic", msg.Topic, "partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
-		return usecases.ObserveProductClassificationRequest{}, false
+		return usecases.ObserveProductClassificationRequest{}, false, err
 	}
 	if env.Type() != cloudevents.TypeProductClassified {
-		return usecases.ObserveProductClassificationRequest{}, false
+		return usecases.ObserveProductClassificationRequest{}, false, nil
 	}
 	var data productClassifiedData
-	err = env.DataAs(&data)
+	err = cloudevents.DataAs(env, &data)
 	if err == nil {
 		err = data.validate()
 	}
 	if err != nil {
 		c.logger.WarnContext(ctx, "skipping invalid ProductClassified payload",
 			"topic", msg.Topic, "partition", msg.Partition, "offset", msg.Offset, "id", sanitizeLog(env.ID()), "error", sanitizeErr(err))
-		return usecases.ObserveProductClassificationRequest{}, false
+		return usecases.ObserveProductClassificationRequest{}, false, err
 	}
 	observedAt := env.Time()
 	if observedAt.IsZero() {
@@ -205,7 +208,7 @@ func (c *ProductClassificationConsumer) decode(ctx context.Context, msg kafkago.
 		DOTHazardClass:   data.DOTHazardClass,
 		Version:          data.Version,
 		ObservedAt:       observedAt,
-	}, true
+	}, true, nil
 }
 
 // applyWithRetry runs the use case until it succeeds, backing off between

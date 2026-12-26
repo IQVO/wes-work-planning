@@ -71,7 +71,14 @@ func NewReportsRESTClient(baseURL string, httpClient *http.Client) *ReportsRESTC
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 10 * time.Second}
 	}
-	return &ReportsRESTClient{baseURL: baseURL, http: httpClient}
+	// Copied so a caller's client is not modified.
+	traced := *httpClient
+	base := traced.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	traced.Transport = tracedTransport(base)
+	return &ReportsRESTClient{baseURL: baseURL, http: &traced}
 }
 
 // GetThroughput calls GET /reports/throughput with q as the query string.

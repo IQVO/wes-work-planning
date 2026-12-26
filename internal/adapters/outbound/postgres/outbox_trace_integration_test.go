@@ -23,6 +23,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/claudioed/wes-work-planning/internal/adapters/kafka/cloudevents"
@@ -92,11 +93,12 @@ func readOneMessage(t *testing.T, ctx context.Context, brokers []string, topic s
 
 // TestOutboxTrace_TraceparentCrossesTheOutboxToKafka: a use case runs inside
 // a request span; the outbox row stores that span's traceparent; the relay (a
-// later pass, no span of its own) sends it as a Kafka header; and a consumer
-// extracting it with the global propagator lands on the request's trace and
-// span.
+// later pass) publishes under a producer span that is its child, and a consumer
+// extracting the Kafka header lands on that span of the request's trace.
 func TestOutboxTrace_TraceparentCrossesTheOutboxToKafka(t *testing.T) {
 	tracer := installW3CTracing(t)
+	rec := tracetest.NewSpanRecorder()
+	otel.GetTracerProvider().(*sdktrace.TracerProvider).RegisterSpanProcessor(rec)
 	pool := outboxDB(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -147,9 +149,14 @@ func TestOutboxTrace_TraceparentCrossesTheOutboxToKafka(t *testing.T) {
 	}
 
 	msg := readOneMessage(t, ctx, brokers, cloudevents.TopicWorkPlanningEvents)
+	publish := rec.Ended()[len(rec.Ended())-1]
+	if publish.Name() != "kafka.publish "+cloudevents.TopicWorkPlanningEvents || publish.Parent().SpanID() != want.SpanID() {
+		t.Fatalf("publish span %q parent %s, want a child of %s", publish.Name(), publish.Parent().SpanID(), want.SpanID())
+	}
+	sent := publish.SpanContext()
 	got := capacityHeader(msg.Headers, "traceparent")
-	if got != wantTraceparent {
-		t.Fatalf("Kafka traceparent = %q, want %q (headers %+v)", got, wantTraceparent, msg.Headers)
+	if got != fmt.Sprintf("00-%s-%s-01", want.TraceID(), sent.SpanID()) {
+		t.Fatalf("Kafka traceparent = %q, want the publish span's (headers %+v)", got, msg.Headers)
 	}
 	if ct := capacityHeader(msg.Headers, "content-type"); ct != cloudevents.MediaType {
 		t.Fatalf("content-type header lost on the outbox path: %+v", msg.Headers)
@@ -157,9 +164,9 @@ func TestOutboxTrace_TraceparentCrossesTheOutboxToKafka(t *testing.T) {
 
 	consumerCtx := otel.GetTextMapPropagator().Extract(context.Background(), traceHeaderCarrier(msg.Headers))
 	parent := trace.SpanContextFromContext(consumerCtx)
-	if parent.TraceID() != want.TraceID() || parent.SpanID() != want.SpanID() || !parent.IsRemote() {
-		t.Fatalf("consumer would parent on %s/%s (remote=%v), want the request span %s/%s",
-			parent.TraceID(), parent.SpanID(), parent.IsRemote(), want.TraceID(), want.SpanID())
+	if parent.TraceID() != want.TraceID() || parent.SpanID() != sent.SpanID() || !parent.IsRemote() {
+		t.Fatalf("consumer would parent on %s/%s (remote=%v), want the publish span %s/%s",
+			parent.TraceID(), parent.SpanID(), parent.IsRemote(), want.TraceID(), sent.SpanID())
 	}
 }
 

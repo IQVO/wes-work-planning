@@ -47,11 +47,11 @@ breaker and its gauge were removed
 
 | Instrument | Type | Unit | Attributes | Emitted by | Library |
 |---|---|---|---|---|---|
-| `http.server.request.duration` | Float64 histogram | `s` | `http.method`, `http.scheme`, `http.route` (chi pattern); scope attribute `service.name` | `cmd/wes`, `cmd/mcp`, `cmd/wes-reports` (the projector's admin mux is not instrumented) | `github.com/riandyrn/otelchi/metric` v0.12.3 |
+| `http.server.request.duration` | Float64 histogram | `s` | `http.method`, `http.scheme`, `http.route` (chi pattern); scope attribute `service.name` | `cmd/wes`, `cmd/mcp`, `cmd/a2a`, `cmd/wes-reports` (the projector's admin mux is not instrumented) | `github.com/riandyrn/otelchi/metric` v0.12.3 |
 | `http.server.active_requests` | Int64 up-down counter | — | same | same | same |
 | `db.client.operation.duration` | histogram | `s` | `db.system.name=postgresql`, `pgx.operation.type` | every binary with a Postgres pool | `github.com/exaring/otelpgx` v0.12.0 (pool tracer) |
 | `db.client.operation.errors` | Int64 counter | — | same | same | same |
-| `pgxpool.acquires`, `pgxpool.acquire_duration`, `pgxpool.acquired_connections`, `pgxpool.canceled_acquires`, `pgxpool.constructing_connections`, `pgxpool.empty_acquire`, `pgxpool.empty_acquire_wait_time`, `pgxpool.idle_connections`, `pgxpool.max_connections`, `pgxpool.max_idle_destroys`, `pgxpool.max_lifetime_destroys`, `pgxpool.new_connections`, `pgxpool.total_connections` | observable counters/gauges | — | `db.system.name`, `db.client.connection.pool.name` (`host:port/db`) | **`cmd/wes-projector` and `cmd/wes-reports` only** (`analyticsstore.RecordPoolStats`); the OLTP pool of `cmd/wes`/`cmd/mcp` registers no pool-stats instruments | `otelpgx.RecordStats` |
+| `pgxpool.acquires`, `pgxpool.acquire_duration`, `pgxpool.acquired_connections`, `pgxpool.canceled_acquires`, `pgxpool.constructing_connections`, `pgxpool.empty_acquire`, `pgxpool.empty_acquire_wait_time`, `pgxpool.idle_connections`, `pgxpool.max_connections`, `pgxpool.max_idle_destroys`, `pgxpool.max_lifetime_destroys`, `pgxpool.new_connections`, `pgxpool.total_connections` | observable counters/gauges | — | `db.system.name`, `db.client.connection.pool.name` (`host:port/db`) | every binary with a Postgres pool | `otelpgx.RecordStats` |
 | `go.memory.used`, `go.memory.limit`, `go.memory.allocated`, `go.memory.allocations`, `go.memory.gc.goal`, `go.goroutine.count`, `go.processor.limit`, `go.config.gogc` | runtime | various | — | all four binaries | `go.opentelemetry.io/contrib/instrumentation/runtime` v0.71.0 |
 
 The `http.route` attribute is the chi route pattern (`/paths/{pathId}/work-releases`),
@@ -61,17 +61,17 @@ never the raw path, so cardinality is bounded by the route table.
 
 | Span name | Kind | Where | Notable attributes |
 |---|---|---|---|
-| chi route pattern, e.g. `/paths/{pathId}/work-releases`, `/reports/throughput`, `/mcp` | server | otelchi middleware on the `cmd/wes`, `cmd/wes-reports` and `cmd/mcp` routers | HTTP semconv |
-| `kafka.publish warehouse.work-planning.events`, `kafka.publish warehouse.wes.analytics` | producer | `Publisher.Publish` / `AnalyticsPublisher.Publish` — **direct** publishing only (no `DATABASE_URL`) | `messaging.system=kafka`, `messaging.operation.name=publish`, `messaging.destination.name`, `messaging.batch.message_count`, `messaging.event_types` |
-| `kafka.consume <topic>` | consumer | integration consumer (5 topics), `ProductClassified` consumer, pack-level consumer, analytics projector | `messaging.kafka.offset`, partition, `messaging.message.id` (CloudEvents `id`), `cloudevents.event_type`, `cloudevents.event_source`; `product.sku` on the classification consumer |
-| `mcp.tool <name>` | internal | every MCP tool call | `mcp.tool.name` |
+| chi route pattern, e.g. `/paths/{pathId}/work-releases`, `/reports/throughput`, `/mcp`, `/a2a` | server | `httpobs.UseObservability` on the REST, reports, MCP and A2A routers; `/healthz` and `/readyz` excluded | HTTP semconv |
+| `kafka.publish warehouse.work-planning.events`, `kafka.publish warehouse.wes.analytics` | producer | `Publisher.Publish` / `AnalyticsPublisher.Publish` direct publishing, the outbox relay (one per message, child of the stored context) and dead-letter writes (`<topic>.dlq`) | `messaging.system=kafka`, `messaging.operation.name=publish`, `messaging.destination.name`, `messaging.batch.message_count`, `messaging.event_types` |
+| `kafka.consume <topic>` | consumer | integration consumer (5 topics), `ProductClassified` consumer, pack-level consumer, analytics projector, process-path catalogue (not for its boot replay unless a message fails) | `messaging.kafka.offset`, partition, `messaging.message.id` (CloudEvents `id`), `cloudevents.event_type`, `cloudevents.event_source`; `product.sku` on the classification consumer |
+| `mcp.tool <name>` | internal | every MCP tool call, including refused ones; unknown names report as `unknown` | `mcp.tool.name` |
 | `query …`, `prepare …`, `batch query …`, connect/acquire | client | otelpgx tracer on every pool | normalized SQL, never parameter values |
 
 Trace context crosses Kafka in the message headers
 (`internal/adapters/kafka/otelkafka`). Under the outbox the headers are
 captured when the row is **encoded inside the request's transaction**, so a
 consumer's `kafka.consume` span continues the HTTP request (or consumer)
-span that produced the event; the relay's later send adds no span of its own.
+span that produced the event; the relay's publish span is a child of that context and replaces the `traceparent` on the wire (a row stored without one is sent unchanged).
 The headers live in `outbox_events.headers` (JSONB, `[{"key","value"}]`)
 until the relay copies them onto the Kafka message. Two integration tests pin
 this against real Postgres and Kafka (fleet gap fix D27):
@@ -81,7 +81,7 @@ consumer extracting it parents on that span) and
 `TestOutboxTrace_RowWithoutTraceHeadersRelaysUnchanged` (a row stored without
 trace headers relays with none).
 
-The process-path catalogue consumer (`kafkacatalog`) creates no spans.
+A2A skills get one `a2a.skill <id>` span each (unadvertised ids report as `unknown`). Span statuses carry no client or payload text ([ADR-0059](../adr/0059-fleet-observability-standard-v2.md)).
 
 ## Logs
 
@@ -90,8 +90,8 @@ emitted inside a span carry `trace_id` and `span_id`
 (`telemetry.NewTraceHandler`). The OTel SDK's own diagnostics are bridged
 onto the same logger.
 
-The per-request access log (`internal/adapters/inbound/http/logging.go`,
-`cmd/wes` and `cmd/wes-reports`; message `http request`, `ERROR` for 5xx,
+The per-request access log (`internal/adapters/httpobs/logging.go`,
+`cmd/wes`, `cmd/wes-reports`, `cmd/mcp`, `cmd/a2a`; message `http request`, `ERROR` for 5xx,
 `INFO` otherwise) has these fields — captured from a real run:
 
 ```json

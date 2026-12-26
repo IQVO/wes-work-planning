@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/claudioed/wes-work-planning/internal/application/errdesc"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	outboundkafka "github.com/claudioed/wes-work-planning/internal/adapters/outbound/kafka"
@@ -64,7 +66,7 @@ func wireOutboxRelay(logger *slog.Logger, brokers []string, pgPool *pgxpool.Pool
 	// Unregistered before the pool is closed so the callback never
 	// touches a closed pool.
 	if lagReg, lagErr := postgres.RegisterOutboxLagGauge(pgPool); lagErr != nil {
-		logger.Warn("outbox lag gauge unavailable", "error", lagErr)
+		logger.Warn("outbox lag gauge unavailable", "error", errdesc.Safe(lagErr))
 	} else {
 		closers = append(closers, func() { _ = lagReg.Unregister() })
 	}

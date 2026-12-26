@@ -261,6 +261,11 @@ config:
   # or negative values fall back to the defaults below (the binary's own).
   flowSamplerInterval: "30s"
   flowSamplerReassertInterval: "15m"
+  # ADR-0060: publish PathBacklogObserved per (site, path) by CPT cutoff.
+  # pathBacklogInterval: Go duration between passes; "0" (default) is off.
+  # pathBacklogWindow: the window completed_units is counted over.
+  pathBacklogInterval: "0"
+  pathBacklogWindow: "30m"
 
 database:
   # REQUIRED (one of url / existingSecret): DATABASE_URL is mandatory.

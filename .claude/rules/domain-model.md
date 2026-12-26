@@ -86,7 +86,9 @@ ADR-0018; reports this path's remaining admission capacity, correlated by
 CPT cutoff timestamp; consumed by order-management's `kafkapathcapacity`
 adapter behind its `PathCapacity` port and by network-fulfillment's
 `pathcapacitycache` adapter). `ChargeForecastReceived`, `ShiftPlanCommitted`
-and `PathPlanDriftDetected` are RETIRED (ADR-0049).
+and `PathPlanDriftDetected` are RETIRED (ADR-0049). `PathBacklogObserved`
+(ADR-0060) is a per-(site, path) backlog snapshot by CPT cutoff, raised by
+`PublishPathBacklog` only when `PATH_BACKLOG_INTERVAL` is set.
 
 `OccurredAt` on every event comes from the injected `Clock` port, never
 `time.Now()` inside the domain — event-timing assertions in tests are exact,

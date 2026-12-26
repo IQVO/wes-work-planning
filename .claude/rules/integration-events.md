@@ -100,6 +100,10 @@ Topic `warehouse.work-planning.events`:
   order-management runs with `PATH_CATALOGUE_SOURCE=kafka`) (ADR-0018), and
   by network-fulfillment's `pathcapacitycache` adapter (process-unique
   consumer group, replays from the earliest offset).
+- `com.warehouse.wes.work-planning.workpool.PathBacklogObserved` — full
+  backlog of one (site, path) by CPT cutoff, key `<site_id>/<path_id>`, off
+  unless `PATH_BACKLOG_INTERVAL` is set; integration topic only, no consumer
+  yet (ADR-0060).
 - RETIRED (ADR-0049), no longer published on either topic:
   `com.warehouse.wes.work-planning.charge.ChargeForecastReceived`,
   `com.warehouse.wes.work-planning.plan.ShiftPlanCommitted` and
@@ -113,7 +117,8 @@ Topic `warehouse.work-planning.events`:
   consumers today.
 
 Topic `warehouse.wes.analytics` (separate, additive — see
-`.claude/rules/architecture.md`'s Analytics section): every domain event,
+`.claude/rules/architecture.md`'s Analytics section): every domain event
+except `PathBacklogObserved`,
 fanned out alongside the integration topic through the same outbox,
 consumed only by `cmd/wes-projector`.
 

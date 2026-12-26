@@ -42,6 +42,7 @@ CloudEvents `subject`: the **work unit id** for `workunit` events, the
 | `com.warehouse.wes.work-planning.workpool.PathThrottled` | path id | `path_id` | `RebalanceDecision`, flow-fed pool over threshold; the owner-side sampler on the rising edge (ADR-0057) | — |
 | `com.warehouse.wes.work-planning.workpool.LaborReassignmentFlagged` | path id | `path_id` | `RebalanceDecision`, release-fed pool at WIP limit with backlog; the owner-side sampler on the rising edge (ADR-0057) | — |
 | **`com.warehouse.wes.work-planning.workpool.PathCapacityChanged`** | path id | `path_id`, `cutoff_at`, `remaining_units`, `known` | `SampleBacklog`, only when `cutoffAt` is supplied ([ADR-0018](../adr/0018-path-capacity-changed.md)) | **order-management** — `internal/adapters/outbound/kafkapathcapacity/consumer.go`; **network-fulfillment** — `internal/adapters/outbound/pathcapacitycache/consumer.go` |
+| `com.warehouse.wes.work-planning.workpool.PathBacklogObserved` | `<site_id>/<path_id>` | `site_id`, `path_id`, `observed_at`, `version`, `window_seconds`, `completed_units`, `buckets` | `PublishPathBacklog`, only when `PATH_BACKLOG_INTERVAL` is set ([ADR-0060](../adr/0060-publish-path-backlog-by-cutoff.md)) | — |
 
 `com.warehouse.wes.work-planning.charge.ChargeForecastReceived`,
 `com.warehouse.wes.work-planning.plan.ShiftPlanCommitted` and

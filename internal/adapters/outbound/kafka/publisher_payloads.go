@@ -30,6 +30,8 @@ func (p *Publisher) dataFor(ctx context.Context, e shared.DomainEvent) (json.Raw
 		return workUnitData(ev.WorkUnitId, ev.PathId)
 	case shared.PathCapacityChanged:
 		return pathCapacityChangedData(ev)
+	case shared.PathBacklogObserved:
+		return pathBacklogObservedData(ev)
 	default:
 		return json.Marshal(map[string]any{})
 	}
@@ -72,5 +74,33 @@ func pathCapacityChangedData(ev shared.PathCapacityChanged) (json.RawMessage, er
 		"cutoff_at":       ev.CutoffAt.Format(time.RFC3339),
 		"remaining_units": ev.RemainingUnits,
 		"known":           ev.Known,
+	})
+}
+
+type backlogBucketData struct {
+	CutoffAt      string `json:"cutoff_at"`
+	PendingUnits  int    `json:"pending_units"`
+	ReleasedUnits int    `json:"released_units"`
+}
+
+// pathBacklogObservedData is the PathBacklogObserved payload (ADR-0060).
+// buckets is always an array: empty says the path has drained.
+func pathBacklogObservedData(ev shared.PathBacklogObserved) (json.RawMessage, error) {
+	buckets := make([]backlogBucketData, len(ev.Buckets))
+	for i, b := range ev.Buckets {
+		buckets[i] = backlogBucketData{
+			CutoffAt:      b.CutoffAt.UTC().Format(time.RFC3339Nano),
+			PendingUnits:  b.PendingUnits,
+			ReleasedUnits: b.ReleasedUnits,
+		}
+	}
+	return json.Marshal(map[string]any{
+		"site_id":         ev.SiteId,
+		attrPathID:        ev.PathId.String(),
+		"observed_at":     ev.OccurredAt().UTC().Format(time.RFC3339Nano),
+		"version":         ev.Version,
+		"window_seconds":  int(ev.Window.Seconds()),
+		"completed_units": ev.CompletedUnits,
+		"buckets":         buckets,
 	})
 }

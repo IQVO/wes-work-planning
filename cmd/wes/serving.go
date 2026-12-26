@@ -73,6 +73,9 @@ type serving struct {
 	// FLOW_SAMPLER_INTERVAL=0. stopFlowSampler is set while it runs.
 	flowSampler     *schedule.FlowSampler
 	stopFlowSampler func(ctx context.Context)
+	// backlogPublisher publishes the path backlog snapshots (ADR-0060); nil
+	// unless PATH_BACKLOG_INTERVAL is set. stopFlowSampler stops it too.
+	backlogPublisher *schedule.BacklogPublisher
 }
 
 // servingDeps is everything run() has wired by the time it can build the
@@ -92,6 +95,7 @@ type servingDeps struct {
 	pickSource              usecases.PickSourceMode
 	packViewGroupID         string
 	flowSampler             *schedule.FlowSampler
+	backlogPublisher        *schedule.BacklogPublisher
 }
 
 // newServing builds the HTTP handlers, the server, and the serving group
@@ -129,6 +133,7 @@ func newServing(d servingDeps) *serving {
 		pickSource:              d.pickSource,
 		packViewGroupID:         d.packViewGroupID,
 		flowSampler:             d.flowSampler,
+		backlogPublisher:        d.backlogPublisher,
 	}
 }
 
@@ -177,7 +182,7 @@ func (s *serving) run(ctx context.Context) error {
 	// The owner-side flow sampler (ADR-0057) raises the flow alarms through
 	// the outbox the relay above drains; gracefulShutdown stops it before the
 	// relay's final pass, and this defer waits for it on any other exit.
-	s.stopFlowSampler = s.startFlowSampler()
+	s.stopFlowSampler = s.startSchedules()
 	defer s.stopFlowSampler(context.Background())
 
 	consumerCtx, cancelConsumer := context.WithCancel(context.Background())

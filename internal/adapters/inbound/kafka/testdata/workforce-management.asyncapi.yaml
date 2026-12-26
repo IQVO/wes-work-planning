@@ -80,8 +80,9 @@ info:
     **Which events leave the process on which topic.** The integration topic
     `warehouse.workforce.events` carries `ShiftPlanCommitted`, fanned out into
     one message per `PathPlan` line, and (ADR 0046, additive) the two attendance
-    events `AssociateShiftStarted` and `AssociateShiftEnded`, one message each.
-    Nothing else is on it. Every event in this catalog is
+    events `AssociateShiftStarted` and `AssociateShiftEnded`, one message each,
+    and (ADR 0049, additive, off by default) `PathHeadcountSampled`, head counts
+    per site and path. Nothing else is on it. Every other event in this catalog is
     published to the internal analytics topic
     `warehouse.workforce.analytics` (consumed by this service's own analytics
     projector, ADR-0010). Each message below pins its exact `type` and
@@ -148,7 +149,8 @@ channels:
         fanned out into one message per `PathPlan` line of the committed plan,
         each with its own unique `id`; and the attendance events
         `AssociateShiftStarted` and `AssociateShiftEnded`, one message each,
-        keyed by the associate id (ADR 0046). The remaining messages listed
+        keyed by the associate id (ADR 0046); and, when the sampler is on,
+        `PathHeadcountSampled`, keyed `<siteCode>/<pathId>` (ADR 0049). The remaining messages listed
         here are published to the analytics topic only — see each message's
         description.
       tags:
@@ -158,6 +160,7 @@ channels:
           - $ref: "#/components/messages/ShiftPlanCommitted"
           - $ref: "#/components/messages/AssociateShiftStartedIntegration"
           - $ref: "#/components/messages/AssociateShiftEndedIntegration"
+          - $ref: "#/components/messages/PathHeadcountSampled"
 
   warehouse.workforce.analytics:
     description: |
@@ -481,6 +484,44 @@ components:
             data:
               associate_id: "A-1001"
               site_code: "BLD1"
+    PathHeadcountSampled:
+      x-no-consumer-reason: "pending: intended consumer warehouse-planning (shift projection) is not built yet; it must declare the type in its asyncapi"
+      name: PathHeadcountSampled
+      title: Path head count sampled
+      summary: How many people one site has on one process path now, as counts only.
+      description: |
+        Published to `warehouse.workforce.events` (ADR 0049), dataschema
+        `urn:warehouse:workforce-management:events:PathHeadcountSampled:v1`,
+        only while `PATH_HEADCOUNT_INTERVAL` is set (default `0`, off). One
+        message per (site, path) per pass; key and `subject` are
+        `<siteCode>/<pathId>`. A full snapshot: apply it only when `version` is
+        greater than the stored one. A path that empties is published once with
+        both counts 0. It carries no associate id.
+      contentType: application/cloudevents+json
+      tags:
+        - name: assignment
+        - name: workforce-management
+      payload:
+        $ref: "#/components/schemas/PathHeadcountSampledEvent"
+      examples:
+        - name: packWithOneOnBreak
+          summary: Three people working PACK at WH1 and one on a break.
+          payload:
+            specversion: "1.0"
+            id: "4f0c2a1e-6b9d-4c3a-9a57-1d2e8f70b6c4"
+            source: "/warehouse/workforce-management"
+            type: "com.warehouse.wes.workforce-management.assignment.PathHeadcountSampled"
+            subject: "WH1/PACK"
+            time: "2026-08-22T10:00:00Z"
+            datacontenttype: "application/json"
+            dataschema: "urn:warehouse:workforce-management:events:PathHeadcountSampled:v1"
+            data:
+              site_code: "WH1"
+              path_id: "PACK"
+              working_heads: 3
+              on_break_heads: 1
+              observed_at: "2026-08-22T10:00:00Z"
+              version: 42
 
     ShiftPlanCommittedAnalytics:
       name: ShiftPlanCommitted
@@ -1655,6 +1696,59 @@ components:
                     when the site is unknown; absence means unknown, not
                     "all sites". Not `required`: roster entries created before
                     the site was recorded lack it.
+    PathHeadcountSampledEvent:
+      title: PathHeadcountSampled CloudEvent
+      description: CloudEvent for one head count snapshot of a (site, path).
+      allOf:
+        - $ref: "#/components/schemas/CloudEventBase"
+        - type: object
+          required:
+            - type
+            - dataschema
+            - data
+          properties:
+            type:
+              type: string
+              description: Fixed type for this event.
+              const: "com.warehouse.wes.workforce-management.assignment.PathHeadcountSampled"
+            dataschema:
+              type: string
+              description: Fixed dataschema for this event.
+              const: "urn:warehouse:workforce-management:events:PathHeadcountSampled:v1"
+            data:
+              type: object
+              description: Head counts of one path at one site; counts only.
+              required:
+                - site_code
+                - path_id
+                - working_heads
+                - on_break_heads
+                - observed_at
+                - version
+              properties:
+                site_code:
+                  type: string
+                  description: Canonical Site code.
+                path_id:
+                  type: string
+                  description: Canonical process-path id (trimmed, upper case).
+                working_heads:
+                  type: integer
+                  minimum: 0
+                  description: People assigned to the path, not on a break.
+                on_break_heads:
+                  type: integer
+                  minimum: 0
+                  description: People assigned to the path and on a break.
+                observed_at:
+                  type: string
+                  format: date-time
+                  description: When the count was taken (UTC).
+                version:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  description: Grows with every sample of this (site, path).
 
     InitiatedBy:
       type: object

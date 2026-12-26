@@ -112,6 +112,14 @@ The chart renders both variables into the api ConfigMap.
 | `FLOW_SAMPLER_INTERVAL` | `30s` | no | Time between sampling passes (the first runs at startup). An explicit `0` turns the sampler **off**, and the events then come only from callers of the `get_*` / REST commands. Malformed or negative falls back to `30s`. Chart: `config.flowSamplerInterval`. | `cmd/wes/flowsampler.go` |
 | `FLOW_SAMPLER_REASSERT_INTERVAL` | `15m` | no | Raise a signal that is **still** active again after this long since its last raise. `0` = rising edge only. Malformed or negative falls back to `15m`. Chart: `config.flowSamplerReassertInterval`. | `cmd/wes/flowsampler.go` |
 
+The path backlog snapshot
+([ADR-0060](../adr/0060-publish-path-backlog-by-cutoff.md)) is off by default.
+
+| Variable | Default | Required | Meaning | Read in |
+|---|---|---|---|---|
+| `PATH_BACKLOG_INTERVAL` | `0` (off) | no | Time between passes that publish `PathBacklogObserved` per (site, path) by CPT cutoff (the first runs at startup). Malformed or negative stays off. Chart: `config.pathBacklogInterval`. | `cmd/wes/pathbacklog.go` |
+| `PATH_BACKLOG_WINDOW` | `30m` | no | Window `completed_units` is counted over. Malformed or non-positive falls back to `30m`. Chart: `config.pathBacklogWindow`. | `cmd/wes/pathbacklog.go` |
+
 ### HTTP edge and telemetry
 
 | Variable | Default | Required | Meaning | Read in |

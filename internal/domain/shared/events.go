@@ -142,3 +142,33 @@ func NewPathCapacityChanged(pathId PathId, cutoffAt time.Time, remainingUnits in
 		Known:          known,
 	}
 }
+
+// BacklogBucket is the open work of one CPT cutoff inside a backlog
+// snapshot: units waiting in the pool (Pending, blocked ones included) and
+// units released but not yet completed. A unit is one WorkUnit.
+type BacklogBucket struct {
+	CutoffAt      time.Time
+	PendingUnits  int
+	ReleasedUnits int
+}
+
+// PathBacklogObserved is the full backlog of one (site, path) at one instant
+// (ADR-0060). It is a snapshot, not a delta: a consumer keeps only the
+// greatest Version per (SiteId, PathId). OccurredAt is the observation time.
+// No Buckets means the path has drained. CompletedUnits counts the units
+// completed in the Window before the observation.
+type PathBacklogObserved struct {
+	baseEvent
+	SiteId         string
+	PathId         PathId
+	Version        int64
+	Window         time.Duration
+	CompletedUnits int
+	Buckets        []BacklogBucket
+}
+
+// NewPathBacklogObserved stamps the event name and observation time on s.
+func NewPathBacklogObserved(s PathBacklogObserved, at time.Time) PathBacklogObserved {
+	s.baseEvent = baseEvent{name: "PathBacklogObserved", at: at}
+	return s
+}

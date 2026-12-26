@@ -53,10 +53,18 @@ func (s *FlowSampler) Interval() time.Duration { return s.interval }
 // finishes the current one, and Run returns after it, so the drain never
 // strands a half-done unit of work.
 func (s *FlowSampler) Run(ctx context.Context) error {
-	ticker := time.NewTicker(s.interval)
+	return every(ctx, s.interval, s.runPass)
+}
+
+// every runs pass at once and then once per interval until ctx is cancelled;
+// it never starts a pass on a cancelled ctx.
+func every(ctx context.Context, interval time.Duration, pass func(context.Context)) error {
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		s.runPass(ctx)
+		if ctx.Err() == nil {
+			pass(ctx)
+		}
 		select {
 		case <-ctx.Done():
 			return nil
@@ -66,9 +74,6 @@ func (s *FlowSampler) Run(ctx context.Context) error {
 }
 
 func (s *FlowSampler) runPass(ctx context.Context) {
-	if ctx.Err() != nil {
-		return
-	}
 	pass, err := s.sampler.Execute(ctx)
 	attrs := []any{"sampled", pass.Sampled, "skipped", pass.Skipped, "failed", pass.Failed, "raised", pass.Raised}
 	if err != nil && ctx.Err() == nil {

@@ -176,6 +176,7 @@ const sidebars: SidebarsConfig = {
         'adr/0056-a2a-flow-status-and-backlog-resource-are-queries',
         'adr/0058-scheduled-shift-id-tolerated-next-to-shift-id',
         'adr/0059-fleet-observability-standard-v2',
+        'adr/0060-publish-path-backlog-by-cutoff',
       ],
     },
   ],

@@ -112,6 +112,7 @@ Topic `warehouse.work-planning.events`. Eight event types are published; the
 | `workpool.PathThrottled` | `path_id` | flow balancing decides to throttle upstream release |
 | `workpool.LaborReassignmentFlagged` | `path_id` | flow balancing recommends moving headcount |
 | `workpool.PathCapacityChanged` | `path_id`, `cutoff_at`, `remaining_units`, `known` | `SampleBacklog` is called with a `cutoffAt` query parameter (ADR-0018) |
+| `workpool.PathBacklogObserved` | `site_id`, `path_id`, `observed_at`, `version`, `window_seconds`, `completed_units`, `buckets[]` | every `PATH_BACKLOG_INTERVAL` when set, per (site, path); off by default (ADR-0060) |
 
 Three types are retired and no longer published
 ([ADR-0049](../adr/0049-charge-forecast-and-shift-plan-move-to-warehouse-planning.md)):

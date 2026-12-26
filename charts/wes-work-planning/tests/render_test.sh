@@ -67,6 +67,7 @@ grep -q 'RELOCATION_CPT_HORIZON: "6h"' <<<"$horizon" || fail "config.relocationC
 # same ConfigMap, defaulting to the binary's own defaults (30s, 15m); "0" is
 # meaningful for both (sampler off / rising edge only) and must render as is.
 grep -q 'FLOW_SAMPLER_INTERVAL: "30s"' <<<"$configmap" || fail "FLOW_SAMPLER_INTERVAL must default to 30s (ADR-0057)"
+grep -q 'PATH_BACKLOG_INTERVAL: "0"' <<<"$configmap" || fail "PATH_BACKLOG_INTERVAL must default to 0 (ADR-0060)"
 grep -q 'FLOW_SAMPLER_REASSERT_INTERVAL: "15m"' <<<"$configmap" || fail "FLOW_SAMPLER_REASSERT_INTERVAL must default to 15m (ADR-0057)"
 sampler="$(render --set-string config.flowSamplerInterval=0 --set config.flowSamplerReassertInterval=1h --show-only templates/configmap.yaml)"
 grep -q 'FLOW_SAMPLER_INTERVAL: "0"' <<<"$sampler" || fail "config.flowSamplerInterval is not rendered into the ConfigMap"

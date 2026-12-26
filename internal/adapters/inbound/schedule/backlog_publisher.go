@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/claudioed/wes-work-planning/internal/application/errdesc"
 	"github.com/claudioed/wes-work-planning/internal/application/usecases"
 )
 
@@ -44,7 +45,7 @@ func (p *BacklogPublisher) runPass(ctx context.Context) {
 	pass, err := p.snapshotter.Execute(ctx)
 	attrs := []any{"published", pass.Published, "skipped", pass.Skipped, "failed", pass.Failed}
 	if err != nil && ctx.Err() == nil {
-		p.logger.Warn("path backlog pass had failures", append(attrs, "error", sanitizeLog(err.Error()))...)
+		p.logger.Warn("path backlog pass had failures", append(attrs, "error", sanitizeLog(errdesc.Safe(err)))...)
 		return
 	}
 	p.logger.Debug("path backlog pass", attrs...)

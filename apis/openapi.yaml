@@ -252,7 +252,8 @@ paths:
             or the body is malformed / fails validation (including a missing
             `cpt`) / names an unknown `pathId` (`unknown-path-id`), or fails
             the `lineNo` (`invalid-line-no`) or pack-aware checks
-            (`unknown-pick-unit`, `invalid-pick-plan`, `invalid-case-break`).
+            (`unknown-pick-unit`, `invalid-pick-plan`, `invalid-case-break`,
+            the latter also for a blank `looseBin` or `pickTaskId`).
           content:
             application/problem+json:
               schema:
@@ -439,10 +440,11 @@ paths:
             Malformed body, a missing `wipLimit`, a `wipLimit` that is not a
             positive integer (`invalid-wip-limit`), a `mode` other than
             `ReleaseFed`/`FlowFed` (`unknown-feed-mode`), an
-            `automationBindings` entry with an unknown `kind`, an empty `id`
-            or more than 8 entries (`invalid-automation-binding`), or a `pathId`
-            outside the deployment's declared process-path families
-            (`unknown-path-id`).
+            `automationBindings` entry with an unknown `kind`, an empty or
+            white-space-only `id` (a body the schema accepts: it cannot state
+            "not blank after trimming" portably) or more than 8 entries
+            (`invalid-automation-binding`), or a `pathId` outside the
+            deployment's declared process-path families (`unknown-path-id`).
           content:
             application/problem+json:
               schema:
@@ -1070,12 +1072,18 @@ components:
         looseBin:
           type: string
           minLength: 1
-          description: The bin the loose eaches go to.
+          description: >
+            The bin the loose eaches go to. Must hold at least one
+            non-white-space character: the service trims the value, then
+            refuses a blank one with `400 invalid-case-break` (ADR-0045).
           example: LOOSE-A1
         pickTaskId:
           type: string
           minLength: 1
-          description: The pick task the break serves.
+          description: >
+            The pick task the break serves. Must hold at least one
+            non-white-space character: the service trims the value, then
+            refuses a blank one with `400 invalid-case-break` (ADR-0045).
           example: task-482910
       required: [lpn, looseBin, pickTaskId]
 
@@ -1415,7 +1423,13 @@ components:
         id:
           type: string
           minLength: 1
-          description: material-flow-control's `subsystem_id`.
+          description: >
+            material-flow-control's `subsystem_id`. Must hold at least one
+            non-white-space character: the service trims the id, then refuses
+            a blank one with `400 invalid-automation-binding`. (Not a
+            `pattern`: "not blank after trimming" is not portable between
+            ECMA-262, Python and Go, so the domain is the authority; see
+            ADR-0052.)
           example: ASRS1
       required: [kind, id]
 

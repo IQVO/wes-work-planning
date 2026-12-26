@@ -123,6 +123,7 @@ func run(ctx context.Context) error {
 		pickSource:              pickSource,
 		packViewGroupID:         packViewCfg.groupID,
 		flowSampler:             flowSampler,
+		backlogPublisher:        buildBacklogPublisher(loadPathBacklogConfig(), repos, publisher, logger),
 	}).run(ctx)
 }
 

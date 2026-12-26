@@ -61,6 +61,7 @@ envelope toggle.
 |---|---|---|---|
 | `com.warehouse.wes.work-planning.workunit.WorkReleased` | `{"path_id","work_unit_id","cpt","ref"}` (+ optional `required_capabilities`, `fragile`, `gift_wrap`, `line_no`) | `ReleaseNextWork` releases a unit | **`fulfillment-execution`** → creates a `Task` |
 | `com.warehouse.wes.work-planning.workpool.PathCapacityChanged` | `{"path_id","cutoff_at","remaining_units","known"}` | `SampleBacklog` is called with `cutoffAt` set (ADR-0018) | **`order-management`** — its `kafkapathcapacity` adapter (own per-process consumer group, filters for this one event type) feeds its `ports.PathCapacity` cache, keyed by path and cutoff instant; **`network-fulfillment`** — its `pathcapacitycache` adapter replays the topic from the earliest offset under a process-unique group into an exact `(path_id, cutoff_at)` cache |
+| `com.warehouse.wes.work-planning.workpool.PathBacklogObserved` | `{"site_id","path_id","observed_at","version","window_seconds","completed_units","buckets"}` | every `PATH_BACKLOG_INTERVAL` when set, per (site, path); off by default (ADR-0060) |
 
 ```json
 {

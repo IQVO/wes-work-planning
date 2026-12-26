@@ -234,6 +234,7 @@ var eventTypeEntity = map[string]string{
 	"PathThrottled":            entityWorkPool,
 	"LaborReassignmentFlagged": entityWorkPool,
 	"PathCapacityChanged":      entityWorkPool,
+	"PathBacklogObserved":      entityWorkPool,
 }
 
 // entityFor looks up e's CloudEvents type entity segment in
@@ -248,8 +249,8 @@ func entityFor(e shared.DomainEvent) string {
 
 // subjectFor returns the raising aggregate's instance id for the
 // CloudEvents "subject" context attribute — the work unit id for
-// WorkUnit-aggregate events, the path id for every other event type this
-// adapter encodes — matching every worked example in apis/asyncapi.yaml.
+// WorkUnit-aggregate events, "<site>/<path>" for PathBacklogObserved
+// (ADR-0060), the path id for every other event type this adapter encodes — matching every worked example in apis/asyncapi.yaml.
 func subjectFor(e shared.DomainEvent) string {
 	switch ev := e.(type) {
 	case shared.WorkUnitCreated:
@@ -268,6 +269,8 @@ func subjectFor(e shared.DomainEvent) string {
 		return ev.PathId.String()
 	case shared.PathCapacityChanged:
 		return ev.PathId.String()
+	case shared.PathBacklogObserved:
+		return ev.SiteId + "/" + ev.PathId.String()
 	default:
 		return ""
 	}

@@ -1,0 +1,30 @@
+{
+  "specversion": "1.0",
+  "id": "11111111-1111-4111-8111-111111111111",
+  "source": "/warehouse/wes-work-planning",
+  "type": "com.warehouse.wes.work-planning.workpool.PathBacklogObserved",
+  "subject": "site-1/pick-a",
+  "datacontenttype": "application/json",
+  "dataschema": "urn:warehouse:wes-work-planning:events:PathBacklogObserved:v1",
+  "time": "2026-09-30T12:00:00Z",
+  "data": {
+    "buckets": [
+      {
+        "cutoff_at": "2026-09-30T14:00:00Z",
+        "pending_units": 3,
+        "released_units": 1
+      },
+      {
+        "cutoff_at": "2026-09-30T18:00:00Z",
+        "pending_units": 5,
+        "released_units": 0
+      }
+    ],
+    "completed_units": 12,
+    "observed_at": "2026-09-30T12:00:00Z",
+    "path_id": "pick-a",
+    "site_id": "site-1",
+    "version": 7,
+    "window_seconds": 1800
+  }
+}

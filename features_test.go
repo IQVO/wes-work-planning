@@ -46,6 +46,9 @@ type harness struct {
 	// (ConfigurePool, path catalogue, readiness gate) wired in
 	// features_wave2_test.go.
 	inbound *inboundExtras
+	// publishBacklog and enqueueAtSite back features/path_backlog.feature.
+	publishBacklog *usecases.PublishPathBacklog
+	enqueueAtSite  func(id, site, path string, cutoff time.Time) error
 }
 
 // newServer builds the production router over fresh in-memory adapters and
@@ -83,6 +86,20 @@ func newServer() (*httptest.Server, *harness) {
 		observeInventory: usecases.NewObserveInventoryChange(inventoryViews, processedEvents),
 		published:        publisher,
 		inbound:          extras,
+		// The fixed clock completes units at fixedNow, so the window ends just
+		// after it; a zero interval never defers a pass.
+		publishBacklog: usecases.NewPublishPathBacklog(memory.NewPathBacklogRepo(workUnits), publisher,
+			memory.FixedClock{At: fixedNow.Add(time.Second)}, 0, 30*time.Minute),
+		enqueueAtSite: func(id, site, path string, cutoff time.Time) error {
+			pathId, err := shared.NewPathId(path)
+			if err != nil {
+				return err
+			}
+			_, err = h.EnqueueWorkUnit.Execute(context.Background(), usecases.EnqueueWorkUnitRequest{
+				WorkUnitId: id, PathId: pathId, CPT: shared.NewCPT(cutoff), Reference: id, SiteId: site,
+			})
+			return err
+		},
 	}
 }
 
@@ -738,6 +755,7 @@ func InitializeScenario(sc *godog.ScenarioContext) {
 	wave2Steps := registerWave2Steps(sc, w)
 	registerSlotPlanSteps(sc, w)
 	registerRulesSteps(sc, w, wave2Steps)
+	registerPathBacklogSteps(sc, w)
 }
 
 // TestFeatures runs the Gherkin acceptance suite under features/.

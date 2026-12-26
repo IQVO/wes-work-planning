@@ -269,3 +269,22 @@ under it afterwards is a new request, not `idempotency-key-reused`). FINAL
 answers are stored as described; an OUTCOME refusal (none today) would commit
 its writes with the stored answer. The savepoint design, the concurrency
 argument and the no-null-status-code invariant are unchanged.
+
+## Amendment: the documented key rule is the handler's, stated in the description
+
+The `Idempotency-Key` parameter of `apis/openapi.yaml` said "1-128 printable ASCII" in
+prose and `minLength`/`maxLength` in the schema. It now states the exact rule: 1 to 128
+printable ASCII characters (0x21-0x7E, spaces allowed inside, not at the ends: HTTP strips
+them from a header value); missing or empty is `400 idempotency-key-required`, anything
+else (a tab, a non-ASCII character, more than 128) is `400 idempotency-key-invalid`; a
+control character never reaches the handler, the HTTP server answers a bare 400 first.
+A wire-level test (a real `net/http` server, edge bytes 0x1F, 0x20, 0x7E, 0x7F, 0x80,
+U+00A0, tab, CR, LF, empty, 128, 129) proves that `^[!-~]([ -~]*[!-~])?$` plus the 128
+bound accepts exactly what the handler accepts, on the value the handler receives.
+
+It is not a `pattern`: a request-parameter pattern is `request-parameter-pattern-added`,
+an ERR of the fleet `spec-breaking` gate (it would fire on four operations), which has no
+per-repo waiver. The contract run never exercises the rule (`scripts/contract_hooks.py`
+sends a fresh UUID on every request that carries the header). See the amendment of
+[ADR 0052](./0052-release-against-automation-capacity.md) for the follow-up asked of the
+owner of warehouse-harness-template.

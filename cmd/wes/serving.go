@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/wes-work-planning/internal/application/errdesc"
+
 	inboundhttp "github.com/claudioed/wes-work-planning/internal/adapters/inbound/http"
 	inboundkafka "github.com/claudioed/wes-work-planning/internal/adapters/inbound/kafka"
 	"github.com/claudioed/wes-work-planning/internal/adapters/inbound/schedule"
@@ -141,7 +143,7 @@ func (s *serving) startHousekeeper() (stopAndWait func()) {
 	go func() {
 		defer close(done)
 		if err := s.housekeeper.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-			s.logger.Error("housekeeper stopped", "error", err)
+			s.logger.Error("housekeeper stopped", "error", errdesc.Safe(err))
 		}
 	}()
 	return func() {
@@ -238,14 +240,14 @@ func (s *serving) reportFatal(err error) {
 func (s *serving) consumerStopped(ctx context.Context, name string, err error) {
 	if ctx.Err() != nil {
 		if err != nil && !errors.Is(err, context.Canceled) {
-			s.logger.Error(name+" stopped", "error", err)
+			s.logger.Error(name+" stopped", "error", errdesc.Safe(err))
 		}
 		return
 	}
 	if err == nil {
 		err = errors.New("returned without being asked to stop")
 	}
-	s.logger.Error(name+" stopped on its own", "error", err)
+	s.logger.Error(name+" stopped on its own", "error", errdesc.Safe(err))
 	s.reportFatal(fmt.Errorf("%s stopped on its own: %w", name, err))
 }
 

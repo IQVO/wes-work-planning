@@ -36,17 +36,18 @@ func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 
 			attrs := []any{
 				"method", sanitizeForLog(r.Method),
-				"path", sanitizeForLog(r.URL.Path),
-				"route", routePattern(r),
 				"status", ww.Status(),
 				"duration_ms", time.Since(start).Milliseconds(),
 				"bytes", ww.BytesWritten(),
 				"request_id", sanitizeForLog(middleware.GetReqID(r.Context())),
 			}
 
+			// The raw path holds ids: a 5xx line names only the route pattern.
 			if ww.Status() >= http.StatusInternalServerError {
+				attrs = append(attrs, "route", matchedRoute(r))
 				logger.ErrorContext(r.Context(), "http request", attrs...)
 			} else {
+				attrs = append(attrs, "path", sanitizeForLog(r.URL.Path), "route", routePattern(r))
 				logger.InfoContext(r.Context(), "http request", attrs...)
 			}
 		})
@@ -66,4 +67,14 @@ func routePattern(r *http.Request) string {
 		}
 	}
 	return sanitizeForLog(r.URL.Path)
+}
+
+// matchedRoute is the chi pattern the request matched, never its raw path.
+func matchedRoute(r *http.Request) string {
+	if rctx := chi.RouteContext(r.Context()); rctx != nil {
+		if pattern := rctx.RoutePattern(); pattern != "" {
+			return pattern
+		}
+	}
+	return "unmatched"
 }

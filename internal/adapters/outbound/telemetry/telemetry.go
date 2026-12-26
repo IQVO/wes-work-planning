@@ -13,6 +13,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/claudioed/wes-work-planning/internal/application/errdesc"
+
 	runtimemetrics "go.opentelemetry.io/contrib/instrumentation/runtime"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc"
@@ -88,7 +90,7 @@ func Setup(ctx context.Context, serviceName, serviceVersion, otlpEndpoint string
 	)
 
 	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
-		slog.Debug("opentelemetry error", "error", err)
+		slog.Debug("opentelemetry error", "error", errdesc.Safe(err))
 	}))
 	otel.SetTracerProvider(tracerProvider)
 	otel.SetMeterProvider(meterProvider)
@@ -99,7 +101,7 @@ func Setup(ctx context.Context, serviceName, serviceVersion, otlpEndpoint string
 
 	if err := runtimemetrics.Start(runtimemetrics.WithMeterProvider(meterProvider)); err != nil {
 		// Runtime metrics are best-effort: losing them must not stop startup.
-		slog.Warn("runtime metrics not started", "error", err)
+		slog.Warn("runtime metrics not started", "error", errdesc.Safe(err))
 	}
 
 	return func(ctx context.Context) error {

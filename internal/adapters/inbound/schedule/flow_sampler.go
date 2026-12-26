@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/claudioed/wes-work-planning/internal/application/errdesc"
+
 	"github.com/claudioed/wes-work-planning/internal/application/usecases"
 )
 
@@ -70,7 +72,7 @@ func (s *FlowSampler) runPass(ctx context.Context) {
 	pass, err := s.sampler.Execute(ctx)
 	attrs := []any{"sampled", pass.Sampled, "skipped", pass.Skipped, "failed", pass.Failed, "raised", pass.Raised}
 	if err != nil && ctx.Err() == nil {
-		s.logger.Warn("flow sample pass had failures", append(attrs, "error", sanitizeLog(err.Error()))...)
+		s.logger.Warn("flow sample pass had failures", append(attrs, "error", sanitizeLog(errdesc.Safe(err)))...)
 		return
 	}
 	if pass.Raised > 0 {

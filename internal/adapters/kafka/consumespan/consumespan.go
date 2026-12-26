@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/claudioed/wes-work-planning/internal/application/errdesc"
+
 	"github.com/jackc/pgx/v5/pgconn"
 	kafkago "github.com/segmentio/kafka-go"
 	"go.opentelemetry.io/otel"
@@ -75,5 +77,5 @@ func Describe(err error) string {
 	if errors.As(err, &pgErr) {
 		return "postgres error SQLSTATE " + pgErr.Code
 	}
-	return err.Error()
+	return errdesc.Safe(err)
 }

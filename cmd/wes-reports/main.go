@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/wes-work-planning/internal/application/errdesc"
+
 	inboundhttp "github.com/claudioed/wes-work-planning/internal/adapters/inbound/http"
 	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/analyticsstore"
 	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/telemetry"
@@ -31,7 +33,7 @@ const serviceName = "wes-reports"
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("wes-reports exited with error", "error", err)
+		slog.Error("wes-reports exited with error", "error", errdesc.Safe(err))
 		os.Exit(1)
 	}
 }
@@ -55,7 +57,7 @@ func run() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := shutdownTelemetry(ctx); err != nil {
-			logger.Warn("telemetry shutdown did not flush cleanly", "error", err)
+			logger.Warn("telemetry shutdown did not flush cleanly", "error", errdesc.Safe(err))
 		}
 	}()
 
@@ -94,7 +96,7 @@ func run() error {
 	go func() {
 		logger.Info("reports server listening", "addr", httpAddr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logger.Error("reports server failed", "error", err)
+			logger.Error("reports server failed", "error", errdesc.Safe(err))
 		}
 	}()
 

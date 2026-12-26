@@ -64,10 +64,11 @@ func TestSpecDeclaresTheRefusalsOfTheOperations(t *testing.T) {
 		}
 	}
 	want := map[string][]string{
-		"configurePool":    {"invalid-automation-binding", "white-space-only `id`"},
-		"enqueueWorkUnit":  {"invalid-case-break", "blank `looseBin` or `pickTaskId`"},
-		"releaseNextWork":  {"invalid-path-id"},
-		"recordCompletion": {"idempotency-key-invalid"},
+		"configurePool":     {"invalid-automation-binding", "white-space-only `id`"},
+		"enqueueWorkUnit":   {"invalid-case-break", "blank `looseBin` or `pickTaskId`", "idempotency-key-invalid"},
+		"releaseNextWork":   {"idempotency-key-invalid"},
+		"rebalanceDecision": {"idempotency-key-invalid"},
+		"recordCompletion":  {"idempotency-key-invalid"},
 	}
 	for id, wants := range want {
 		op := byID[id]
@@ -82,5 +83,15 @@ func TestSpecDeclaresTheRefusalsOfTheOperations(t *testing.T) {
 			t.Errorf("%s: 400 is not application/problem+json", id)
 		}
 		requireMentions(t, id+" 400", *resp.Value.Description, wants...)
+	}
+}
+
+func TestSpecDescribesTheIdempotencyKeyRule(t *testing.T) {
+	doc := loadMainSpec(t)
+	key := doc.Components.Parameters["IdempotencyKey"].Value
+	requireMentions(t, "Idempotency-Key parameter", key.Description,
+		"1 to 128 printable ASCII characters (0x21-0x7E, spaces allowed inside", "400 idempotency-key-invalid", "400 idempotency-key-required")
+	if key.Schema.Value.Pattern != "" {
+		t.Errorf("Idempotency-Key carries a pattern: a request-parameter pattern is an oasdiff ERR on four operations")
 	}
 }

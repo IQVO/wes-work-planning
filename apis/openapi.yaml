@@ -582,7 +582,14 @@ paths:
                   plannedHours: 8
                   observedAt: "2026-08-21T09:00:00Z"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: >
+            The `Idempotency-Key` header is missing (`idempotency-key-required`)
+            or malformed (`idempotency-key-invalid`), or the `pathId` is
+            invalid (`invalid-path-id`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -924,9 +931,16 @@ components:
       required: true
       description: >
         Caller-supplied key that makes a retried POST safe (ADR-0022, ADR-0047).
-        1-128 printable ASCII characters; **clients must always send one**
-        (missing: `400 idempotency-key-required`; malformed:
-        `400 idempotency-key-invalid`). Generate a fresh UUID per logical
+        1 to 128 printable ASCII characters (0x21-0x7E, spaces allowed inside,
+        not at the ends: HTTP strips them from a header value);
+        **clients must always send one** (missing or empty:
+        `400 idempotency-key-required`; anything else, such as a tab, a
+        non-ASCII character or more than 128 characters:
+        `400 idempotency-key-invalid`; control characters never reach the
+        handler, the HTTP server answers a bare 400 first). Not a `pattern`:
+        a request-parameter pattern is a breaking change for the spec gate on
+        four operations, and the handler is the authority (ADR-0022,
+        ADR-0047). Generate a fresh UUID per logical
         submit and reuse it only to retry that same request. The key is global:
         reusing it with a different method, path or body is
         `409 idempotency-key-reused`. A replayed answer carries

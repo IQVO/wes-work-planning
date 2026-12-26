@@ -283,7 +283,7 @@ func (c *ReplenishmentConsumer) sendToDeadLetter(ctx context.Context, msg kafkag
 		kafkago.Header{Key: hdrDLQSourceTopic, Value: []byte(c.topic)},
 		kafkago.Header{Key: "x-dlq-source-partition", Value: []byte(strconv.Itoa(msg.Partition))},
 		kafkago.Header{Key: "x-dlq-source-offset", Value: []byte(strconv.FormatInt(msg.Offset, 10))},
-		kafkago.Header{Key: hdrDLQError, Value: []byte(cause.Error())},
+		kafkago.Header{Key: hdrDLQError, Value: []byte(sanitizeErr(cause))},
 		kafkago.Header{Key: hdrDLQFailedAt, Value: []byte(time.Now().UTC().Format(time.RFC3339))},
 	)
 	return writeDLQ(ctx, c.dlq, kafkago.Message{Key: msg.Key, Value: msg.Value, Headers: headers})

@@ -7,6 +7,8 @@ import (
 	"github.com/exaring/otelpgx"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/pgtrace"
 )
 
 // MaxConns is the OLTP pool's per-process connection ceiling, shared by
@@ -69,7 +71,7 @@ func ConnectWithLimits(ctx context.Context, databaseURL string, maxConns int32, 
 	// longer prefixed by default); WithQuerySpanNamePrefix restores the
 	// "query "/"prepare "/"batch query " prefixing this codebase and its
 	// tests (see tracing_integration_test.go) depend on.
-	cfg.ConnConfig.Tracer = otelpgx.NewTracer(otelpgx.WithQuerySpanNamePrefix())
+	cfg.ConnConfig.Tracer = pgtrace.New(otelpgx.WithQuerySpanNamePrefix())
 	cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
 		_, err := conn.Exec(ctx, fmt.Sprintf("SET statement_timeout = '%s'", statementTimeout))
 		return err

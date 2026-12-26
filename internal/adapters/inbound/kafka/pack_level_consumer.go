@@ -243,7 +243,7 @@ func (c *PackLevelConsumer) settle(ctx context.Context, msg kafkago.Message) err
 		kafkago.Header{Key: hdrDLQSourceTopic, Value: []byte(c.topic)},
 		kafkago.Header{Key: "x-dlq-source-partition", Value: []byte(strconv.Itoa(msg.Partition))},
 		kafkago.Header{Key: "x-dlq-source-offset", Value: []byte(strconv.FormatInt(msg.Offset, 10))},
-		kafkago.Header{Key: hdrDLQError, Value: []byte(err.Error())},
+		kafkago.Header{Key: hdrDLQError, Value: []byte(sanitizeErr(err))},
 		kafkago.Header{Key: hdrDLQFailedAt, Value: []byte(time.Now().UTC().Format(time.RFC3339))},
 	)
 	if dlqErr := writeDLQ(logCtx, c.dlq, kafkago.Message{Key: msg.Key, Value: msg.Value, Headers: headers}); dlqErr != nil {

@@ -11,6 +11,8 @@ import (
 
 	"github.com/exaring/otelpgx"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/pgtrace"
 )
 
 // Migrate applies every *.up.sql file under migrationsPath, in ascending
@@ -32,7 +34,7 @@ func Migrate(databaseURL, migrationsPath string) error {
 	if err != nil {
 		return fmt.Errorf("analyticsstore: migrate config: %w", err)
 	}
-	cfg.ConnConfig.Tracer = otelpgx.NewTracer(otelpgx.WithQuerySpanNamePrefix())
+	cfg.ConnConfig.Tracer = pgtrace.New(otelpgx.WithQuerySpanNamePrefix())
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return fmt.Errorf("analyticsstore: migrate connect: %w", err)

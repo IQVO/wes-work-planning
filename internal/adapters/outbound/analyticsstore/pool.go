@@ -7,6 +7,8 @@ import (
 	"github.com/exaring/otelpgx"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/claudioed/wes-work-planning/internal/adapters/outbound/pgtrace"
 )
 
 // MaxConns is the analytics writer's (cmd/wes-projector) per-process
@@ -88,7 +90,7 @@ func newPoolWithLimits(ctx context.Context, databaseURL string, maxConns int32, 
 	cfg.MaxConns = maxConns
 	// See postgres.Connect for why WithQuerySpanNamePrefix is needed with
 	// otelpgx v0.12.0+ (default flipped); kept in sync with the OLTP pool.
-	cfg.ConnConfig.Tracer = otelpgx.NewTracer(otelpgx.WithQuerySpanNamePrefix())
+	cfg.ConnConfig.Tracer = pgtrace.New(otelpgx.WithQuerySpanNamePrefix())
 	if readOnly {
 		if cfg.ConnConfig.RuntimeParams == nil {
 			cfg.ConnConfig.RuntimeParams = map[string]string{}

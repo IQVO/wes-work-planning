@@ -19,7 +19,7 @@ func untracedPool(src string) bool {
 	if strings.Contains(src, "pgxpool.New(") {
 		return true
 	}
-	return strings.Contains(src, "pgxpool.NewWithConfig(") && !strings.Contains(src, "otelpgx.NewTracer(")
+	return strings.Contains(src, "pgxpool.NewWithConfig(") && !strings.Contains(src, "pgtrace.New(")
 }
 
 func TestLoggersCarryTraceContextAndPoolsAreTraced(t *testing.T) {
@@ -44,7 +44,7 @@ func checkObservability(t *testing.T) fs.WalkDirFunc {
 			t.Errorf("%s: WHAT: slog JSON handler without trace ids. WHY: log lines cannot be joined to traces. FIX: wrap it in telemetry.NewTraceHandler(...)", path)
 		}
 		if untracedPool(string(b)) {
-			t.Errorf("%s: WHAT: pgxpool without a tracer. WHY: queries are invisible in traces. FIX: set cfg.ConnConfig.Tracer = otelpgx.NewTracer() and use pgxpool.NewWithConfig", path)
+			t.Errorf("%s: WHAT: pgxpool without a tracer. WHY: queries are invisible in traces. FIX: set cfg.ConnConfig.Tracer = pgtrace.New() and use pgxpool.NewWithConfig", path)
 		}
 		return nil
 	}

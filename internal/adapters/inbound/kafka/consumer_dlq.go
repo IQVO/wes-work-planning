@@ -52,7 +52,7 @@ func (c *Consumer) dlqPublish(ctx context.Context, topic string, msg kafkago.Mes
 	headers := append([]kafkago.Header{}, msg.Headers...)
 	headers = append(headers,
 		kafkago.Header{Key: hdrDLQSourceTopic, Value: []byte(topic)},
-		kafkago.Header{Key: hdrDLQError, Value: []byte(cause.Error())},
+		kafkago.Header{Key: hdrDLQError, Value: []byte(sanitizeErr(cause))},
 		kafkago.Header{Key: hdrDLQFailedAt, Value: []byte(time.Now().UTC().Format(time.RFC3339))},
 	)
 	return writeDLQ(ctx, writer, kafkago.Message{
@@ -166,7 +166,7 @@ func deadLetterMessage(topic string, msg kafkago.Message, cause error) kafkago.M
 		kafkago.Header{Key: hdrDLQSourceTopic, Value: []byte(topic)},
 		kafkago.Header{Key: hdrDLQPartition, Value: []byte(strconv.Itoa(msg.Partition))},
 		kafkago.Header{Key: hdrDLQOffset, Value: []byte(strconv.FormatInt(msg.Offset, 10))},
-		kafkago.Header{Key: hdrDLQError, Value: []byte(cause.Error())},
+		kafkago.Header{Key: hdrDLQError, Value: []byte(sanitizeErr(cause))},
 		kafkago.Header{Key: hdrDLQFailedAt, Value: []byte(time.Now().UTC().Format(time.RFC3339))},
 	)
 	return kafkago.Message{Key: msg.Key, Value: msg.Value, Headers: headers}

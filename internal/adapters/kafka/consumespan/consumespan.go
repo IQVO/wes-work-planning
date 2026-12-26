@@ -4,7 +4,9 @@ package consumespan
 
 import (
 	"context"
+	"errors"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	kafkago "github.com/segmentio/kafka-go"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
@@ -61,6 +63,17 @@ func start(ctx context.Context, tracerName string, msg kafkago.Message) (context
 }
 
 func fail(span trace.Span, err error) {
-	span.RecordError(err)
-	span.SetStatus(codes.Error, err.Error())
+	text := Describe(err)
+	span.RecordError(errors.New(text))
+	span.SetStatus(codes.Error, text)
+}
+
+// Describe is err's text for a log line or a span: a Postgres error is reduced
+// to its SQLSTATE, because its message can quote column values.
+func Describe(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return "postgres error SQLSTATE " + pgErr.Code
+	}
+	return err.Error()
 }

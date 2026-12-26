@@ -4,9 +4,13 @@ import (
 	"errors"
 	"log/slog"
 	"reflect"
+	"regexp"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/claudioed/wes-work-planning/internal/domain/automation"
+	"github.com/claudioed/wes-work-planning/internal/domain/workunit"
 )
 
 // Event-derived values (CloudEvent ids, types, subjects, payload fields, decode
@@ -18,9 +22,10 @@ func sanitizeLog(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "\r", ""), "\n", "")
 }
 
-// sanitizeErr is the loggable text of an error ("" for a nil error). A Postgres
-// error message can quote a column value, so only its SQLSTATE is reported; the
-// full cause stays in the x-dlq-error header.
+// sanitizeErr is the text of an error for a log line, a span or the x-dlq-error
+// header ("" for a nil error). A Postgres error message can quote a column
+// value, so only its SQLSTATE is reported; errors built around a payload value
+// keep their wording with the quoted value redacted.
 func sanitizeErr(err error) string {
 	if err == nil {
 		return ""
@@ -29,7 +34,25 @@ func sanitizeErr(err error) string {
 	if errors.As(err, &pgErr) {
 		return "postgres error SQLSTATE " + sanitizeLog(pgErr.Code)
 	}
-	return sanitizeLog(err.Error())
+	msg := err.Error()
+	for _, sentinel := range valueQuoting {
+		if errors.Is(err, sentinel) {
+			msg = quoted.ReplaceAllString(msg, `"redacted"`)
+			break
+		}
+	}
+	return sanitizeLog(msg)
+}
+
+var quoted = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
+
+// valueQuoting are the errors whose text quotes a value taken from the message.
+var valueQuoting = []error{
+	errBadPackLevelPayload,
+	automation.ErrUnknownKind, automation.ErrUnknownStatus,
+	workunit.ErrUnknownReplenishmentPriority, workunit.ErrInvalidReplenishmentMove,
+	workunit.ErrUnknownRelocationKind, workunit.ErrInvalidRelocationMove,
+	workunit.ErrUnknownPickUnit, workunit.ErrInvalidPickPlan, workunit.ErrInvalidCaseBreak,
 }
 
 // sanitizeArgs returns slog key/value args with every string-kinded value, every

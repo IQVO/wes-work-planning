@@ -177,6 +177,7 @@ const sidebars: SidebarsConfig = {
         'adr/0058-scheduled-shift-id-tolerated-next-to-shift-id',
         'adr/0059-fleet-observability-standard-v2',
         'adr/0060-publish-path-backlog-by-cutoff',
+        'adr/0061-replenishment-priority-raised',
       ],
     },
   ],

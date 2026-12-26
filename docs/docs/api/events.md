@@ -228,6 +228,7 @@ the atomic processed-event mark around exactly the same code path that
 |---|---|---|
 | `com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentRequested` | `request_id`, `site_id`, `sku`, `forward_bin`, `source_bin`, `quantity`, `priority` (`NORMAL`, `URGENT`), `requested_at` | `ApplyReplenishmentRequested`: one `REPLENISH` work unit per request on path `REPLENISH` (id `replenish-<request_id>`), CPT = `requested_at` plus the priority's horizon; a second event for the same request is a no-op ([ADR-0042](../adr/0042-pick-face-replenishment-work.md)) |
 | `com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentCancelled` | `request_id`, `reason` | `ApplyReplenishmentCancelled`: cancels the unit and withdraws its pool entry while it is still Pending; released or completed work runs to completion. `ReplenishmentCompleted` is ignored |
+| `com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentPriorityRaised` | `request_id`, `priority` (`URGENT`) | `ApplyReplenishmentPriorityRaised`: a still-Pending unit becomes `URGENT` and its CPT moves to event time + `REPLENISHMENT_URGENT_CPT_HORIZON`, never later than before; released or completed units and unknown requests are unchanged ([ADR-0061](../adr/0061-replenishment-priority-raised.md)) |
 
 ### `warehouse.product-master.events` — pack levels (ADR-0045)
 

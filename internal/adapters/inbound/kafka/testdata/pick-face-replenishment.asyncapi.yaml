@@ -14,14 +14,17 @@ info:
     subdomain): min/max replenishment of forward pick faces from reserve bins
     (ADR 0001, ADR 0002).
 
-    **Published.** The `ReplenishmentRequest` aggregate raises three events,
+    **Published.** The `ReplenishmentRequest` aggregate raises four events,
     published to `warehouse.pick-face-replenishment.events` through a
     **transactional outbox**: the request row and its already-encoded events are
     written in ONE database transaction and a relay drains them to Kafka
     (at-least-once; the CloudEvents `id` is stored with the outbox row, so a retry
     republishes the same `id`). `ReplenishmentRequested` is what wes-work-planning
     turns into `REPLENISH` work; `ReplenishmentCompleted` and
-    `ReplenishmentCancelled` close the request. The same three types are mirrored
+    `ReplenishmentCancelled` close the request.
+    `ReplenishmentPriorityRaised` (ADR 0019, integration topic only, published
+    only with `REPLENISHMENT_ESCALATION=on`) raises an open request to `URGENT`.
+    The other three types are mirrored
     on `warehouse.pick-face-replenishment.analytics` (dataschema
     `urn:warehouse:pick-face-replenishment:analytics:<EventName>:v1`), together
     with `ReplenishmentPolicyDeclared`, which is analytics-only.
@@ -90,12 +93,14 @@ channels:
         Subscribe to replenishment requests and their outcome. Route on the full
         `type` (`com.warehouse.wms.pick-face-replenishment.replenishment.<EventName>`).
         `ReplenishmentRequested` is the only one that asks the floor to do
-        something; the other two are the request's final states.
+        something; `ReplenishmentPriorityRaised` raises the urgency of an open
+        one; the other two are the request's final states.
       tags:
         - name: replenishment
       message:
         oneOf:
           - $ref: "#/components/messages/ReplenishmentRequested"
+          - $ref: "#/components/messages/ReplenishmentPriorityRaised"
           - $ref: "#/components/messages/ReplenishmentCompleted"
           - $ref: "#/components/messages/ReplenishmentCancelled"
 
@@ -103,7 +108,7 @@ channels:
     description: |
       This service's own analytics stream (ADR 0008), written by the SAME
       transactional outbox as the integration topic: every request event
-      appears here too, under the SAME CloudEvents id and `type`, with only the
+      except `ReplenishmentPriorityRaised` (ADR 0019) appears here too, under the SAME CloudEvents id and `type`, with only the
       `dataschema` stream segment different
       (urn:warehouse:pick-face-replenishment:analytics:<EventName>:v1), plus the
       analytics-only `ReplenishmentPolicyDeclared` (key and subject
@@ -282,6 +287,40 @@ components:
               policy_min: 10
               policy_max: 60
               requested_at: "2026-10-17T09:30:00Z"
+
+    ReplenishmentPriorityRaised:
+      x-no-consumer-reason: "wes-work-planning will consume it to move the pending work unit's cutoff (EP-16 task A2)"
+      name: ReplenishmentPriorityRaised
+      title: Replenishment priority raised
+      summary: The pick face of an open request emptied; the request is now URGENT.
+      description: |
+        `type` = `com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentPriorityRaised`;
+        subject and key = the request id, so it follows its
+        `ReplenishmentRequested` on the same partition. Published at most once per
+        request, on the integration topic only, and only with
+        `REPLENISHMENT_ESCALATION=on` (ADR 0019).
+      contentType: application/cloudevents+json
+      tags:
+        - name: replenishment
+      payload:
+        $ref: "#/components/schemas/ReplenishmentPriorityRaisedEvent"
+      examples:
+        - name: priorityRaised
+          summary: The face emptied while its request was still open.
+          payload:
+            specversion: "1.0"
+            id: "7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d"
+            source: "/warehouse/pick-face-replenishment"
+            type: "com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentPriorityRaised"
+            subject: "repl-3b0e8d2a-7c41-4f6a-9d15-2a8b6c4e1f07"
+            time: "2026-10-17T09:45:00Z"
+            datacontenttype: "application/json"
+            dataschema: "urn:warehouse:pick-face-replenishment:events:ReplenishmentPriorityRaised:v1"
+            data:
+              request_id: "repl-3b0e8d2a-7c41-4f6a-9d15-2a8b6c4e1f07"
+              site_id: "WH1"
+              sku: "SKU-1"
+              priority: "URGENT"
 
     ReplenishmentCompleted:
       x-no-consumer-reason: "ledger mirror of inventory-storage's StockRelocated; consumed on demand"
@@ -895,6 +934,20 @@ components:
                 policy_min: { type: integer, minimum: 0 }
                 policy_max: { type: integer, minimum: 1 }
                 requested_at: { type: string, format: date-time }
+
+    ReplenishmentPriorityRaisedEvent:
+      allOf:
+        - $ref: "#/components/schemas/CloudEventEnvelope"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [request_id, site_id, sku, priority]
+              properties:
+                request_id: { type: string }
+                site_id: { type: string }
+                sku: { type: string }
+                priority: { type: string, enum: [URGENT] }
 
     ReplenishmentCompletedEvent:
       allOf:

@@ -7,10 +7,9 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
-	"github.com/riandyrn/otelchi"
-	otelchimetric "github.com/riandyrn/otelchi/metric"
+
+	"github.com/claudioed/wes-work-planning/internal/adapters/httpobs"
 )
 
 // healthzPath is the liveness probe route the kubelet polls every few
@@ -27,30 +26,7 @@ const healthzPath = "/healthz"
 func NewRouter(h *Handlers, serviceName string, logger *slog.Logger) *chi.Mux {
 	r := chi.NewRouter()
 
-	metricCfg := otelchimetric.NewBaseConfig(serviceName)
-
-	r.Use(middleware.RequestID)
-	// Probe endpoints (/healthz) fire every few seconds per pod; excluding them
-	// from otelchi spans and the otelchimetric RED histogram keeps dashboards and
-	// traces free of health-check noise.
-	r.Use(otelchi.Middleware(serviceName, otelchi.WithChiRoutes(r),
-		otelchi.WithFilter(func(r *http.Request) bool { return r.URL.Path != healthzPath })))
-	requestDuration := otelchimetric.NewServerRequestDuration(metricCfg)
-	r.Use(func(next http.Handler) http.Handler {
-		instrumented := requestDuration(next)
-		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			if req.URL.Path == healthzPath {
-				next.ServeHTTP(w, req)
-				return
-			}
-			instrumented.ServeHTTP(w, req)
-		})
-	})
-	r.Use(otelchimetric.NewServerActiveRequests(metricCfg))
-	if logger != nil {
-		r.Use(RequestLogger(logger))
-	}
-	r.Use(middleware.Recoverer)
+	httpobs.UseObservability(r, r, serviceName, logger)
 	r.Use(corsMiddleware())
 	// A NUL (U+0000) in a path, query or body is a client error: Postgres
 	// text cannot hold it. Before any route-scoped idempotency middleware.

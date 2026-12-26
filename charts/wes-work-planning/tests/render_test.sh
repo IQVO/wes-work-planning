@@ -229,4 +229,22 @@ expect_refusal "grace period under 20" "terminationGracePeriodSeconds" "${base[@
 # A legacy kafka.enabled: true is tolerated.
 render --set kafka.enabled=true >/dev/null || fail "kafka.enabled=true (legacy) must still render"
 
+# --- observability standard v2 (ADR-0059): every Go component gets the OTLP
+# endpoint, its own service name, the version and the environment.
+obs=("${everything[@]}" --set environment=obs-test --set image.tag=9.9.9)
+for component in deployment:wes-work-planning mcp-deployment:wes-work-planning-mcp a2a-deployment:wes-work-planning-a2a \
+  projector-deployment:wes-projector reports-deployment:wes-reports; do
+  template="${component%%:*}.yaml"
+  rendered="$(render "${obs[@]}" --show-only "templates/$template")"
+  [[ "$(env_value "$rendered" OTEL_EXPORTER_OTLP_ENDPOINT)" == "http://otel-collector.observability.svc.cluster.local:4317" ]] || fail "$template: OTEL_EXPORTER_OTLP_ENDPOINT"
+  [[ "$(env_value "$rendered" OTEL_SERVICE_NAME)" == "${component##*:}" ]] || fail "$template: OTEL_SERVICE_NAME is not ${component##*:}"
+  [[ "$(env_value "$rendered" SERVICE_VERSION)" == "9.9.9" ]] || fail "$template: SERVICE_VERSION"
+  [[ "$(env_value "$rendered" ENVIRONMENT)" == "obs-test" ]] || fail "$template: ENVIRONMENT"
+done
+# The colocated agents pod keeps both containers' telemetry env.
+agents="$(render "${obs[@]}" --set agents.colocate=true --show-only templates/agents-deployment.yaml)"
+for var in OTEL_EXPORTER_OTLP_ENDPOINT OTEL_SERVICE_NAME SERVICE_VERSION ENVIRONMENT; do
+  [[ "$(grep -c "name: $var\$" <<<"$agents")" == "2" ]] || fail "agents-deployment.yaml: $var must be set on both containers"
+done
+
 echo "PASS: wes-work-planning chart render assertions"

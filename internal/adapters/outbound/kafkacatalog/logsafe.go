@@ -2,6 +2,8 @@ package kafkacatalog
 
 import (
 	"strings"
+
+	"github.com/claudioed/wes-work-planning/internal/adapters/kafka/consumespan"
 )
 
 // Event-derived values (CloudEvent ids, types, subjects, payload fields, decode
@@ -18,5 +20,5 @@ func sanitizeErr(err error) string {
 	if err == nil {
 		return ""
 	}
-	return sanitizeLog(err.Error())
+	return sanitizeLog(consumespan.Describe(err))
 }

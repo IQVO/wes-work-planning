@@ -49,15 +49,20 @@ func answer(deps Deps, ctx context.Context, ec *a2asrv.ExecutorContext) a2a.Even
 		return reply(ec, envelope{Skill: "", Problem: problem}, problem.summary())
 	}
 
-	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+req.Skill)
+	// The client chooses the skill id: only advertised ids name a span.
+	skill := "unknown"
+	if req.Skill == skillFlowStatus || req.Skill == skillReleaseNextWork {
+		skill = req.Skill
+	}
+	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+skill)
 	defer span.End()
-	span.SetAttributes(attribute.String("a2a.skill", req.Skill))
+	span.SetAttributes(attribute.String("a2a.skill", skill))
 
 	switch req.Skill {
 	case skillFlowStatus:
 		data, problem := deps.flowStatus(ctx, req.Arguments.PathId)
 		if problem != nil {
-			span.SetStatus(codes.Error, problem.Detail)
+			span.SetStatus(codes.Error, problem.Title)
 			return reply(ec, envelope{Skill: req.Skill, Problem: problem}, problem.summary())
 		}
 		dto := skillDTO{FlowStatus: &data, summary: data.Summary()}
@@ -65,14 +70,14 @@ func answer(deps Deps, ctx context.Context, ec *a2asrv.ExecutorContext) a2a.Even
 	case skillReleaseNextWork:
 		data, problem := deps.releaseNextWork(ctx, req.Arguments.PathId)
 		if problem != nil {
-			span.SetStatus(codes.Error, problem.Detail)
+			span.SetStatus(codes.Error, problem.Title)
 			return reply(ec, envelope{Skill: req.Skill, Problem: problem}, problem.summary())
 		}
 		dto := skillDTO{ReleasedWork: &data, summary: data.Summary()}
 		return reply(ec, envelope{Skill: req.Skill, Data: dto}, dto.Summary())
 	default:
 		problem := problemUnknownSkill(req.Skill)
-		span.SetStatus(codes.Error, problem.Detail)
+		span.SetStatus(codes.Error, problem.Title)
 		return reply(ec, envelope{Skill: req.Skill, Problem: problem}, problem.summary())
 	}
 }
@@ -141,11 +146,11 @@ func (d Deps) flowStatus(ctx context.Context, rawPathId string) (flowStatus, *pr
 	}
 	snapshot, err := d.PeekBacklogTelemetry.Execute(ctx, usecases.PeekBacklogTelemetryRequest{PathId: pathId})
 	if err != nil {
-		return flowStatus{}, problemFromUseCase(err)
+		return flowStatus{}, problemFromUseCase(ctx, err)
 	}
 	rec, err := d.PeekRebalanceRecommendation.Execute(ctx, usecases.PeekRebalanceRecommendationRequest{PathId: pathId})
 	if err != nil {
-		return flowStatus{}, problemFromUseCase(err)
+		return flowStatus{}, problemFromUseCase(ctx, err)
 	}
 	return toFlowStatus(snapshot, rec), nil
 }
@@ -161,7 +166,7 @@ func (d Deps) releaseNextWork(ctx context.Context, rawPathId string) (releasedWo
 	}
 	unit, err := d.ReleaseNextWork.Execute(ctx, usecases.ReleaseNextWorkRequest{PathId: pathId})
 	if err != nil {
-		return releasedWork{}, problemFromUseCase(err)
+		return releasedWork{}, problemFromUseCase(ctx, err)
 	}
 	return toReleasedWork(unit), nil
 }
@@ -172,7 +177,7 @@ func (d Deps) releaseNextWork(ctx context.Context, rawPathId string) (releasedWo
 // answered as RFC 7807-shaped problems (ADR-0005); anything else is an
 // internal failure, still answered as a problem — with status 500 — so the
 // calling agent always receives a structured, machine-readable result.
-func problemFromUseCase(err error) *problem {
+func problemFromUseCase(ctx context.Context, err error) *problem {
 	switch {
 	case errors.Is(err, ports.ErrNotFound):
 		return &problem{Type: problemTypeBase + "/not-found", Title: "No work pool for that process path", Detail: err.Error(), Status: 404}
@@ -187,7 +192,7 @@ func problemFromUseCase(err error) *problem {
 	case errors.Is(err, shared.ErrInvalidPathId):
 		return problemInvalidPathId(err)
 	default:
-		slog.Error("a2a skill failed", "error", logReplacer.Replace(err.Error()))
+		slog.ErrorContext(ctx, "a2a skill failed", "error", loggable(err))
 		return &problem{Type: problemTypeBase + "/internal", Title: "Unexpected failure executing the skill", Detail: "the skill failed; see server logs (trace id in the response metadata)", Status: 500}
 	}
 }

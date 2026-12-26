@@ -59,6 +59,12 @@ func run(ctx context.Context) error {
 		return err
 	}
 
+	stopTelemetry, err := setupTelemetry(cfg.otelServiceName, logger)
+	if err != nil {
+		return err
+	}
+	defer stopTelemetry()
+
 	// catalogueConsumerCtx/cancelCatalogueConsumer are declared here
 	// because the Kafka catalogue source needs its own Run goroutine
 	// started BEFORE WaitReady is called inside wireCatalogue --
@@ -71,12 +77,6 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-
-	stopTelemetry, err := setupTelemetry(cfg.otelServiceName, logger)
-	if err != nil {
-		return err
-	}
-	defer stopTelemetry()
 
 	repos, err := wireRepositories(cfg.databaseURL, cfg.migrationsDatabaseURL, cfg.migrationsPath, logger)
 	if err != nil {

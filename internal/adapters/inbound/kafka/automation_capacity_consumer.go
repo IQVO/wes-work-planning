@@ -112,9 +112,10 @@ func (c *AutomationCapacityConsumer) settle(ctx context.Context, msg kafkago.Mes
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	c.logger.ErrorContext(ctx, "automation capacity event failed, sending to dead-letter topic",
+	logCtx := spanContextOf(ctx, err)
+	c.logger.ErrorContext(logCtx, "automation capacity event failed, sending to dead-letter topic",
 		"topic", c.topic, "partition", msg.Partition, "offset", msg.Offset, "dlq_topic", c.topic+dlqTopicSuffix, "error", sanitizeErr(err))
-	if dlqErr := c.sendToDeadLetter(ctx, msg, err); dlqErr != nil {
+	if dlqErr := c.sendToDeadLetter(logCtx, msg, err); dlqErr != nil {
 		return fmt.Errorf("automation capacity consumer: publish to dead-letter topic: %w", dlqErr)
 	}
 	return nil
@@ -129,6 +130,7 @@ func (c *AutomationCapacityConsumer) handle(ctx context.Context, msg kafkago.Mes
 
 	env, err := cloudevents.Decode(msg.Value)
 	if err != nil {
+		recordSpanError(span, err)
 		c.logger.WarnContext(msgCtx, "skipping a message that is not a valid CloudEvent on the material-flow-control topic",
 			"topic", c.topic, "partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
 		return nil
@@ -139,7 +141,7 @@ func (c *AutomationCapacityConsumer) handle(ctx context.Context, msg kafkago.Mes
 	}
 	if err := c.applyWithRetry(msgCtx, env); err != nil {
 		recordSpanError(span, err)
-		return err
+		return withSpan(err, span)
 	}
 	return nil
 }
@@ -161,7 +163,7 @@ func (c *AutomationCapacityConsumer) applyWithRetry(ctx context.Context, env ce.
 
 func (c *AutomationCapacityConsumer) apply(ctx context.Context, env ce.Event) error {
 	var data subsystemCapacityChangedData
-	if err := env.DataAs(&data); err != nil {
+	if err := cloudevents.DataAs(env, &data); err != nil {
 		return fmt.Errorf("%w: %w", errBadAutomationPayload, err)
 	}
 	capacity, err := data.toCapacity()

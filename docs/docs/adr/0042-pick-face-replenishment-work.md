@@ -199,6 +199,16 @@ Text for the orchestrator to roll into `.claude/rules/integration-events.md`
 - **Completion is not consumed here.** `ReplenishmentCompleted` is ignored: the
   unit completes through fulfillment-execution's `TaskCompleted`, as for every
   other kind.
+- **A priority raise is not consumed here either.** The pinned
+  pick-face-replenishment spec (last changed f49a8d6) also documents
+  `ReplenishmentPriorityRaised`, published on the integration topic only when the
+  producer's escalation switch is on, to raise an open request to `URGENT`. This
+  context acts only on `ReplenishmentRequested` and `ReplenishmentCancelled`, so
+  it is deliberately ignored and committed past, as is `ReplenishmentCompleted`; a
+  request's CPT horizon is still fixed by the priority on its
+  `ReplenishmentRequested`. A test pins the channel's message list and runs the
+  producer's example through the real decoder and handler. Moving the CPT of a
+  pending unit on a raise would be a new decision.
 - `policy_min` and `policy_max` are not read; the REST work-unit read model does
   not expose the replenishment value (unlike `relocation`).
 

@@ -12,12 +12,24 @@ package kafka
 // registered in contracts/pinned.json; the pinned-contracts CI job fails
 // when the copy drifts from IQVO/pick-face-replenishment@develop).
 //
+// Pin provenance: the copy equals IQVO/pick-face-replenishment develop's
+// apis/asyncapi.yaml (last changed f49a8d6), copied byte for byte. Since
+// the previous copy the producer documents ReplenishmentPriorityRaised (an
+// open request raised to URGENT; integration topic only, published only
+// with its escalation switch on). This context acts only on
+// ReplenishmentRequested and ReplenishmentCancelled, so the message is
+// deliberately ignored, pinned by
+// consumer_contract_replenishment_ignored_test.go with the producer's
+// example run through the real decoder and handler. The Requested,
+// Cancelled and Completed messages and their examples did not change.
+//
 // Golden fixtures come from the producer spec's OWN examples — the spec
 // declares no payload-schema type consts, so the examples' own `type`
 // attributes are the documented type list, which documentedTypes reads.
 //
 // Documented WITHOUT routing here: ReplenishmentCompleted — E1-only
-// (the consumer's doc comment names it as ignored).
+// (the consumer's doc comment names it as ignored) — and
+// ReplenishmentPriorityRaised (see the provenance note).
 
 import (
 	"context"

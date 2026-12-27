@@ -235,10 +235,8 @@ func (c *Consumer) consumeLoop(ctx context.Context, reader groupReader, handle f
 			if errors.Is(err, context.Canceled) {
 				return nil
 			}
-			if isRebalanceInProgress(err) {
-				// The reader rejoins the group by itself; fetch again.
-				c.logRebalance(ctx, reader.Config().Topic, "fetch", err)
-				continue
+			if rideOutRebalance(ctx, c.logger, reader.Config().Topic, opFetch, err) {
+				continue // the reader rejoins the group by itself; fetch again
 			}
 			return err
 		}
@@ -289,11 +287,8 @@ func (c *Consumer) handleMessage(ctx context.Context, reader groupReader, msg ka
 	}
 	if err := reader.CommitMessages(ctx, msg); err != nil {
 		recordSpanError(span, err)
-		if isRebalanceInProgress(err) {
-			// Left uncommitted: the message is redelivered once the group
-			// settles and the processed mark absorbs the replay.
-			c.logRebalance(ctx, topic, "commit", err)
-			return nil
+		if rideOutRebalance(ctx, c.logger, topic, opCommit, err) {
+			return nil // left uncommitted: redelivered once the group settles
 		}
 		return err
 	}

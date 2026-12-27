@@ -3,10 +3,17 @@ package kafka
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/claudioed/wes-work-planning/internal/application/errdesc"
+)
+
+// Operations a consume loop reports to rideOutRebalance.
+const (
+	opFetch  = "fetch"
+	opCommit = "commit"
 )
 
 // isRebalanceInProgress reports whether err is the broker telling the member
@@ -19,16 +26,20 @@ func isRebalanceInProgress(err error) bool {
 	return errors.Is(err, kafkago.RebalanceInProgress)
 }
 
-// logRebalance records a rebalance the loop rode out. It names the topic and
-// the failed operation only: no message id, offset or payload.
-func (c *Consumer) logRebalance(ctx context.Context, topic, operation string, err error) {
-	c.logWarn(ctx, "consumer group is rebalancing, carrying on",
-		"topic", topic, "operation", operation, "error", errdesc.Safe(err))
-}
-
-// logWarn is logError at WARN: for a failure the consumer recovers from.
-func (c *Consumer) logWarn(ctx context.Context, msg string, args ...any) {
-	if c.logger != nil {
-		c.logger.WarnContext(ctx, msg, sanitizeArgs(args)...)
+// rideOutRebalance is what every consume loop asks about a failed fetch or
+// commit: it reports whether err is a group rebalance the loop carries on
+// through (true), after one WARN naming only the topic and the operation (no
+// message id, offset or payload). For any other error it returns false and
+// logs nothing, and the loop ends exactly as it did before. A failed commit
+// leaves its message uncommitted, so it is redelivered and the processed mark
+// absorbs the replay. A nil logger is silent.
+func rideOutRebalance(ctx context.Context, logger *slog.Logger, topic, operation string, err error) bool {
+	if !isRebalanceInProgress(err) {
+		return false
 	}
+	if logger != nil {
+		logger.WarnContext(ctx, "consumer group is rebalancing, carrying on",
+			"topic", topic, "operation", operation, "error", errdesc.Safe(err))
+	}
+	return true
 }

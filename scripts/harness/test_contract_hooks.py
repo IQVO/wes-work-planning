@@ -12,7 +12,7 @@ HOOKS = Path(__file__).resolve().parents[1] / "contract_hooks.py"
 
 def load_hooks():
     stub = types.ModuleType("schemathesis")
-    stub.hook = lambda fn: fn
+    stub.hook = stub.check = lambda fn: fn
     modes = types.ModuleType("schemathesis.generation.modes")
     modes.GenerationMode = types.SimpleNamespace(POSITIVE="positive")
     stubs = {

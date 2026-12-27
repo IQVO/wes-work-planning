@@ -111,6 +111,7 @@ Messages worth alerting or searching on:
 | `invalid CloudEvent, sending to dead-letter topic` | ERROR | a consumed message failed CloudEvents validation; fields `topic`, `partition`, `offset`, `dlq_topic` |
 | `exhausted retries, sending to dead-letter topic` | ERROR | a handler failed 3 times; fields `id`, `type`, `attempts`, `error` |
 | `kafka consumer stopped` | ERROR | the integration consumer's loop exited (a DLQ publish or commit failed) — nothing is consumed until restart |
+| `consumer group is rebalancing, carrying on` | WARN | the integration consumer rode out a group rebalance (broker error 27) on a fetch or a commit; fields `topic`, `operation` (`fetch`/`commit`), `error`. A commit that hit it is redelivered. Frequent repeats mean the group is unstable (pod churn, slow handlers) |
 | `TaskCompleted for a work unit this context never planned; skipping` | INFO | expected for PACK tasks fulfillment-execution created itself |
 | `applying ProductClassified failed; retrying the same message` | ERROR | the classification consumer is stuck retrying one message |
 | `applying a pack level event failed; retrying the same message` | ERROR | the pack-level consumer is stuck retrying one message |

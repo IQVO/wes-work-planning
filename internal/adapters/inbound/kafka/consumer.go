@@ -235,6 +235,11 @@ func (c *Consumer) consumeLoop(ctx context.Context, reader groupReader, handle f
 			if errors.Is(err, context.Canceled) {
 				return nil
 			}
+			if isRebalanceInProgress(err) {
+				// The reader rejoins the group by itself; fetch again.
+				c.logRebalance(ctx, reader.Config().Topic, "fetch", err)
+				continue
+			}
 			return err
 		}
 
@@ -267,7 +272,9 @@ func (c *Consumer) consumeLoop(ctx context.Context, reader groupReader, handle f
 // anyway: one poison message must never block every other event behind
 // it on this partition (mirrors order-management's RepromiseConsumer
 // DLQ design, ADR-0025 there). Only a commit failure or a DLQ publish
-// failure aborts the consume loop, which is the error this returns.
+// failure aborts the consume loop, which is the error this returns. A commit
+// that fails because the group is rebalancing does not: the message stays
+// uncommitted and is redelivered.
 func (c *Consumer) handleMessage(ctx context.Context, reader groupReader, msg kafkago.Message, handle func(context.Context, ce.Event) error) error {
 	topic := reader.Config().Topic
 
@@ -282,6 +289,12 @@ func (c *Consumer) handleMessage(ctx context.Context, reader groupReader, msg ka
 	}
 	if err := reader.CommitMessages(ctx, msg); err != nil {
 		recordSpanError(span, err)
+		if isRebalanceInProgress(err) {
+			// Left uncommitted: the message is redelivered once the group
+			// settles and the processed mark absorbs the replay.
+			c.logRebalance(ctx, topic, "commit", err)
+			return nil
+		}
 		return err
 	}
 	return nil

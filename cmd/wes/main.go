@@ -56,7 +56,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	pickSource, err := loadPickSourceMode(os.Getenv)
+	pickSource, countCfg, err := loadOptInModes(cfg.kafkaBrokers)
 	if err != nil {
 		return err
 	}
@@ -121,6 +121,7 @@ func run(ctx context.Context) error {
 		replenishment:           replenishment,
 		automation:              automationCfg,
 		pickSource:              pickSource,
+		count:                   countCfg,
 		packViewGroupID:         packViewCfg.groupID,
 		flowSampler:             flowSampler,
 		backlogPublisher:        buildBacklogPublisher(loadPathBacklogConfig(), repos, publisher, logger),

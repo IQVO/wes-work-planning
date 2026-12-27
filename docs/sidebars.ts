@@ -179,6 +179,7 @@ const sidebars: SidebarsConfig = {
         'adr/0060-publish-path-backlog-by-cutoff',
         'adr/0061-replenishment-priority-raised',
         'adr/0062-short-pick-frees-the-wip-slot',
+        'adr/0063-count-work',
       ],
     },
   ],

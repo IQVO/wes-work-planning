@@ -19,7 +19,7 @@ func (p *Publisher) workReleasedData(ctx context.Context, ev shared.WorkReleased
 	cpt, ref, sku, giftWrap := "", "", "", false
 	transferRef, siteId, quantity, lineNo := "", "", 0, 0
 	var workKind workunit.WorkKind
-	var relocation, replenishment, pick, caseBreak map[string]any
+	var relocation, replenishment, pick, caseBreak, count map[string]any
 	if unit, err := p.workUnits.FindById(ctx, ev.WorkUnitId); err == nil {
 		cpt = unit.CPT().Time().Format(time.RFC3339)
 		ref = unit.Reference()
@@ -34,6 +34,7 @@ func (p *Publisher) workReleasedData(ctx context.Context, ev shared.WorkReleased
 		replenishment = replenishmentData(unit)
 		pick = pickData(unit)
 		caseBreak = caseBreakData(unit)
+		count = countData(unit)
 	}
 
 	requiredCapabilities, fragile := p.classificationHints(ctx, sku)
@@ -121,6 +122,11 @@ func (p *Publisher) workReleasedData(ctx context.Context, ev shared.WorkReleased
 	if caseBreak != nil {
 		data["case_break"] = caseBreak
 	}
+	// Count work (ADR-0063): ONE optional nested object, present only on a
+	// COUNT unit. It carries no expected quantity.
+	if count != nil {
+		data["count"] = count
+	}
 	return json.Marshal(data)
 }
 
@@ -167,6 +173,24 @@ func caseBreakData(unit *workunit.WorkUnit) map[string]any {
 		"loose_bin":    brk.LooseBin,
 		"pick_task_id": brk.PickTaskId,
 	}
+}
+
+// countData is WorkReleased.data.count for a COUNT unit, nil for every other
+// unit: count_task_id, bin, reason, and sku only when one SKU is to be counted.
+func countData(unit *workunit.WorkUnit) map[string]any {
+	count, ok := unit.Count()
+	if !ok {
+		return nil
+	}
+	out := map[string]any{
+		"count_task_id": count.TaskId,
+		"bin":           count.Bin,
+		"reason":        count.Reason,
+	}
+	if count.SKU != "" {
+		out[attrSKU] = count.SKU
+	}
+	return out
 }
 
 // replenishmentData is WorkReleased.data.replenishment for a REPLENISH unit,

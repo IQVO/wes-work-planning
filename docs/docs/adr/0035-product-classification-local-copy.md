@@ -69,7 +69,10 @@ that release work, and the WorkReleased payload are unchanged.
    `com.warehouse.wms.product-master.product.ProductClassified` only and
    ignores every other type on the topic (`ProductRegistered`,
    `ProductDescriptionChanged`, `ProductDimensionsDeclared`,
-   `ProductMeasured`).
+   `ProductMeasured`, `ProductStackingDeclared`,
+   `ProductShelfLifeDeclared`). The pinned copy of product-master's spec
+   (spec version 1.3.0) names each of them as deliberately ignored in
+   `consumer_contract_productmaster_ignored_test.go`.
 3. **Exactly-once effect, at-least-once delivery.** A new
    `ObserveProductClassification` use case claims the CloudEvents `id` in the
    existing `processed_events` table and applies the version-guarded upsert

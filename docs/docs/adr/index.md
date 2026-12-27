@@ -94,6 +94,7 @@ no scheduler).
 | [0058](./0058-scheduled-shift-id-tolerated-next-to-shift-id.md) | The optional `scheduled_shift_id` (workforce-scheduling's UUIDv7 shift id) is mirrored next to the legacy `shift_id` on the consumed workforce-management `ShiftPlanCommitted` and tolerated, never stored or forwarded: decoded raw so no JSON shape of it can stop a message the legacy fields accept; pinned by contract tests next to the producer's pinned examples; retiring `shift_id` and a join by the new key are recorded follow-ups | Accepted |
 | [0059](./0059-fleet-observability-standard-v2.md) | Fleet observability standard v2: one HTTP chain with probes excluded, pool statistics, producer and consumer spans on every Kafka path, bounded MCP/A2A spans, decode errors that never quote the payload | Accepted |
 | [0060](./0060-publish-path-backlog-by-cutoff.md) | Publish the path backlog by cutoff: a versioned `PathBacklogObserved` snapshot per (site, path) through the outbox, off by default | Accepted |
+| [0061](./0061-replenishment-priority-raised.md) | Consume `ReplenishmentPriorityRaised`: a still-pending REPLENISH unit becomes URGENT and its CPT moves forward, never later | Accepted |
 
 ## The template
 

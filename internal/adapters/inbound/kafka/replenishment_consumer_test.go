@@ -60,7 +60,8 @@ func newReplConsumerFixture(t *testing.T, failures int, msgs ...kafkago.Message)
 	dlq := &fakeDLQ{}
 	logs := &bytes.Buffer{}
 	return replConsumerFixture{
-		consumer:  newReplenishmentConsumer(reader, dlq, replTestTopic, requested, cancelled, slog.New(slog.NewTextHandler(logs, nil))),
+		consumer: newReplenishmentConsumer(reader, dlq, replTestTopic, requested, cancelled, slog.New(slog.NewTextHandler(logs, nil))).
+			WithPriorityRaised(usecases.NewApplyReplenishmentPriorityRaised(flaky, pools, processed)),
 		reader:    reader,
 		dlq:       dlq,
 		workUnits: workUnits,
@@ -389,5 +390,44 @@ func TestReplenishmentConsumer_ConstructorWiresTheTopicAndGroup(t *testing.T) {
 	defer func() { _ = prod.Close() }()
 	if prod.topic != cloudevents.TopicPickFaceReplenishmentEvents {
 		t.Fatalf("production topic = %q", prod.topic)
+	}
+}
+
+func TestReplenishmentConsumer_GoldenPriorityRaisedExpeditesThePendingUnit(t *testing.T) {
+	f := newReplConsumerFixture(t, 0,
+		replMsg(goldenPickFace(t, "ReplenishmentRequested")),
+		replMsg(goldenPickFace(t, "ReplenishmentPriorityRaised")),
+		replMsg(goldenPickFace(t, "ReplenishmentPriorityRaised")))
+	if err := f.run(t, 3); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	u := f.mustUnit(t, goldenUnitId)
+	m, _ := u.Replenishment()
+	if m.Priority != workunit.ReplenishmentPriorityUrgent {
+		t.Errorf("priority = %s, want URGENT", m.Priority)
+	}
+	if got := u.CPT().Time(); !got.Equal(time.Date(2026, 10, 17, 10, 45, 0, 0, time.UTC)) {
+		t.Errorf("cpt = %s, want event time + 1h", got)
+	}
+	if len(f.dlq.msgs) != 0 {
+		t.Errorf("dead-lettered %d messages, want none", len(f.dlq.msgs))
+	}
+}
+
+func TestReplenishmentConsumer_BrokenPriorityRaisedIsDeadLettered(t *testing.T) {
+	golden := string(goldenPickFace(t, "ReplenishmentPriorityRaised"))
+	for name, body := range map[string]string{
+		"unknown priority":   strings.Replace(golden, `"URGENT"`, `"SOON"`, 1),
+		"undecodable fields": strings.Replace(golden, `"URGENT"`, `7`, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newReplConsumerFixture(t, 0, replMsg([]byte(body)))
+			if err := f.run(t, 1); err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			if len(f.dlq.msgs) != 1 {
+				t.Errorf("dead-lettered %d messages, want 1", len(f.dlq.msgs))
+			}
+		})
 	}
 }

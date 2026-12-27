@@ -453,11 +453,12 @@ subscriptions:
         types:
           - com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentRequested
           - com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentCancelled
+          - com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentPriorityRaised
     business:
       capability: work-release.replenishment-work
       process: pick-face-replenishment-work
-      useCases: [ApplyReplenishmentRequested, ApplyReplenishmentCancelled]
-      purpose: "Plan a replenishment request as REPLENISH work and cancel it while still pending (ADR-0042)."
+      useCases: [ApplyReplenishmentRequested, ApplyReplenishmentCancelled, ApplyReplenishmentPriorityRaised]
+      purpose: "Plan a replenishment request as REPLENISH work, cancel it or raise its priority while still pending (ADR-0042, ADR-0061)."
   - id: consume-product-master-product-events
     operation:
       asset: product-master/asyncapi

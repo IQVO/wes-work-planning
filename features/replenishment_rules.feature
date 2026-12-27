@@ -11,7 +11,7 @@
 #     transfer fields), 7 (cancellation only while Pending, no event);
 #   - domain-events.md consumed table: ReplenishmentRequested /
 #     ReplenishmentCancelled on warehouse.pick-face-replenishment.events.
-# The ReplenishmentRequested/Cancelled steps drive the same use cases the
+# The ReplenishmentRequested/Cancelled/PriorityRaised steps drive the same use cases the
 # replenishment consumer calls; every outcome is read back through the real
 # REST surface or the real outbound Kafka publisher's wire form.
 Feature: Pick-face replenishment rules from the documentation
@@ -144,3 +144,49 @@ Feature: Pick-face replenishment rules from the documentation
   Scenario: A cancellation with a blank request id is refused as deterministic poison
     When pick-face-replenishment publishes ReplenishmentCancelled event "evt-c0" with a blank request id
     Then the ReplenishmentCancelled event is refused as poison
+
+  # ADR-0061: ReplenishmentPriorityRaised moves a Pending unit forward.
+  @bdd
+  Scenario: Without a priority raise, NORMAL requests are released oldest cutoff first
+    Given pick-face-replenishment publishes ReplenishmentRequested event "evt-r1" for request "req-a" of 6 units of SKU "SKU-R" from bin "RSV-A07" to bin "FWD-A01" with priority "NORMAL" at site "SITE-1" requested at "2026-08-21T09:00:00Z"
+    And the ReplenishmentRequested event is applied
+    And pick-face-replenishment publishes ReplenishmentRequested event "evt-r2" for request "req-b" of 6 units of SKU "SKU-R" from bin "RSV-A07" to bin "FWD-A01" with priority "NORMAL" at site "SITE-1" requested at "2026-08-21T09:30:00Z"
+    And the ReplenishmentRequested event is applied
+    When work is released from process path "REPLENISH"
+    Then the released WorkUnit is "replenish-req-a"
+
+  @bdd
+  Scenario: A priority raise moves the pending unit ahead, and a redelivery changes nothing
+    Given pick-face-replenishment publishes ReplenishmentRequested event "evt-r1" for request "req-a" of 6 units of SKU "SKU-R" from bin "RSV-A07" to bin "FWD-A01" with priority "NORMAL" at site "SITE-1" requested at "2026-08-21T09:00:00Z"
+    And the ReplenishmentRequested event is applied
+    And pick-face-replenishment publishes ReplenishmentRequested event "evt-r2" for request "req-b" of 6 units of SKU "SKU-R" from bin "RSV-A07" to bin "FWD-A01" with priority "NORMAL" at site "SITE-1" requested at "2026-08-21T09:30:00Z"
+    And the ReplenishmentRequested event is applied
+    When pick-face-replenishment publishes ReplenishmentPriorityRaised event "evt-p1" for request "req-b" at "2026-08-21T10:00:00Z"
+    Then the ReplenishmentPriorityRaised event expedites the pending unit
+    When pick-face-replenishment publishes ReplenishmentPriorityRaised event "evt-p1" for request "req-b" at "2026-08-21T09:45:00Z"
+    Then the ReplenishmentPriorityRaised event is ignored as a redelivery
+    When the WorkUnit "replenish-req-b" is requested by its id
+    Then the WorkUnit in the response has cpt "2026-08-21T11:00:00Z"
+    When work is released from process path "REPLENISH"
+    Then the released WorkUnit is "replenish-req-b"
+    And the "WorkReleased" wire data replenishes request "req-b" with 6 units of SKU "SKU-R" from bin "RSV-A07" to bin "FWD-A01" with priority "URGENT"
+
+  @bdd
+  Scenario: A released or completed unit is not changed by a priority raise
+    Given pick-face-replenishment publishes ReplenishmentRequested event "evt-r1" for request "req-a" of 6 units of SKU "SKU-R" from bin "RSV-A07" to bin "FWD-A01" with priority "NORMAL" at site "SITE-1" requested at "2026-08-21T09:00:00Z"
+    And the ReplenishmentRequested event is applied
+    And work is released from process path "REPLENISH"
+    When pick-face-replenishment publishes ReplenishmentPriorityRaised event "evt-p1" for request "req-a" at "2026-08-21T10:00:00Z"
+    Then the ReplenishmentPriorityRaised event leaves a unit that is no longer pending unchanged
+    When the WorkUnit "replenish-req-a" is recorded as completed
+    And pick-face-replenishment publishes ReplenishmentPriorityRaised event "evt-p2" for request "req-a" at "2026-08-21T10:00:00Z"
+    Then the ReplenishmentPriorityRaised event leaves a unit that is no longer pending unchanged
+    When the WorkUnit "replenish-req-a" is requested by its id
+    Then the WorkUnit in the response has cpt "2026-08-21T17:00:00Z"
+
+  @bdd
+  Scenario: A priority raise for an unknown request is ignored
+    When pick-face-replenishment publishes ReplenishmentPriorityRaised event "evt-p9" for request "req-ghost" at "2026-08-21T10:00:00Z"
+    Then the ReplenishmentPriorityRaised event is a no-op for a request this context never planned
+    When the WorkUnit "replenish-req-ghost" is requested by its id
+    Then the request is rejected with status 404

@@ -278,6 +278,26 @@ func (p *WorkPool) Withdraw(workUnitId string) error {
 	return ErrUnknownEntry
 }
 
+// Reprioritize moves a still-pending entry's CPT forward (ADR-0061). A CPT
+// that is not earlier than the current one changes nothing: an entry is never
+// pushed back. Released and completed entries refuse with ErrAlreadyReleased;
+// an id the pool does not hold is ErrUnknownEntry.
+func (p *WorkPool) Reprioritize(workUnitId string, cpt shared.CPT) error {
+	for i, e := range p.entries {
+		if e.workUnitId != workUnitId {
+			continue
+		}
+		if e.state != pending {
+			return ErrAlreadyReleased
+		}
+		if cpt.Before(e.cpt) {
+			p.entries[i].cpt = cpt
+		}
+		return nil
+	}
+	return ErrUnknownEntry
+}
+
 // RemainingCapacity reports how many more units this pool can admit right
 // now, and whether that figure means anything (see ADR-0018).
 //

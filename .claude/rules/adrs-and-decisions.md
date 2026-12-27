@@ -50,5 +50,5 @@ Read the relevant ADR before reversing a documented decision.
 - 0053 `PICK_SOURCE_MODE` slotplan (default) / allocation: a single-allocation order line becomes an EACH pick plan from `OrderAllocated` `lines[].allocations` (`from_bin` = its bin); `WorkReleased.data.pick.container_id` optional; multi-tote lines unchanged + `pick_allocation_split_total` (migration 0019)
 - 0061 consume `ReplenishmentPriorityRaised`: a still-Pending REPLENISH unit becomes URGENT, CPT = min(current, event time + urgent horizon)
 - 0060 `PathBacklogObserved`: versioned backlog snapshot per (site, path) by CPT cutoff; `PATH_BACKLOG_INTERVAL` default 0 (off) (migration 0021)
-- 0062 consume `PickShortReported`: the released pick unit of `order_ref`/`line_no` ends `Shorted`, WIP slot freed, no `WorkUnitCompleted` (migration 0022)
+- 0062 consume `PickShortReported`: the released pick unit named by `work_unit_id`, else of `order_ref`/`line_no`, ends `Shorted`, WIP slot freed, no `WorkUnitCompleted` (migration 0022)
 - 0063 count work: `COUNT_MODE=kafka` (default off) plans `count-<task_id>` on `COUNT` from inventory-storage `CountTaskRaised`; `CountTaskCompleted` withdraws a Pending one (migration 0023)

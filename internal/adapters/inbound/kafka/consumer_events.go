@@ -56,12 +56,13 @@ type taskCompletedData struct {
 }
 
 // pickShortReportedData is the part of fulfillment-execution's
-// PickShortReported payload this context reads. It names no work unit;
-// order_ref and line_no identify it (ADR-0062).
+// PickShortReported payload this context reads. work_unit_id names the unit;
+// without it order_ref and line_no identify it (ADR-0062).
 type pickShortReportedData struct {
-	TaskId   string `json:"task_id"`
-	OrderRef string `json:"order_ref,omitempty"`
-	LineNo   int    `json:"line_no,omitempty"`
+	TaskId     string `json:"task_id"`
+	WorkUnitId string `json:"work_unit_id,omitempty"`
+	OrderRef   string `json:"order_ref,omitempty"`
+	LineNo     int    `json:"line_no,omitempty"`
 }
 
 // orderAllocatedData is order-management's OrderAllocated /

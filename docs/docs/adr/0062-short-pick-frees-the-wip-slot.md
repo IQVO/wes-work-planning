@@ -46,3 +46,17 @@ The event names no work unit: it carries `task_id`, and `order_ref` and
 - `Shorted` is new response enum growth on work unit state.
 - Migration 0022 adds `work_units.shorted_at`; its down migration turns shorted
   units into completed ones.
+
+## Amendment (2026-12-27): match by `work_unit_id` first
+
+fulfillment-execution now sends the optional `work_unit_id` on
+`PickShortReported`. This replaces decisions 2 and 4 where they differ.
+
+- A `work_unit_id` that names a unit of this context is authoritative. The unit
+  is shorted when it is `Released` and is a pick (no work kind, `CASE_PICK`,
+  `EACH_PICK` or `TRANSFER_PICK`). Otherwise the event is a logged, processed
+  skip, with no fallback: the order line's unit is not the one reported.
+- Without the field, or when it names no unit here, the order line match of
+  decision 2 applies unchanged.
+- Transfer picks, which carry no order line, now free their slot when the
+  producer sends the id.

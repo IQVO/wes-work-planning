@@ -30,6 +30,34 @@ func TestGoldenEventsDecode_FulfillmentPickShortReported(t *testing.T) {
 	}
 }
 
+// Two released units share the order line, so only work_unit_id can pick one.
+func TestHandlePickShortReported_UsesWorkUnitId(t *testing.T) {
+	ctx := context.Background()
+	doc := loadPinnedAsyncAPI(t, pinnedFulfillmentSpec)
+	payload := doc.message(t, "PickShortReported").Examples[0].Payload
+	evt, err := cloudevents.Decode(goldenJSON(t, payload))
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	var data pickShortReportedData
+	if err := cloudevents.DataAs(evt, &data); err != nil {
+		t.Fatalf("data: %v", err)
+	}
+	if data.WorkUnitId == "" {
+		t.Fatal("pinned example names no work_unit_id")
+	}
+	consumer, workUnits := newPickShortFixture(t, data.OrderRef, data.LineNo, "wu-other", data.WorkUnitId)
+	if err := consumer.handleFulfillmentEvent(ctx, evt); err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	for id, want := range map[string]workunit.State{data.WorkUnitId: workunit.Shorted, "wu-other": workunit.Released} {
+		u, err := workUnits.FindById(ctx, id)
+		if err != nil || u.State() != want {
+			t.Fatalf("unit %s: %v, %v; want %v", id, u, err, want)
+		}
+	}
+}
+
 // runPickShortGolden releases a unit for the example's order line (a fixed one
 // when the example names none) and feeds the example to the real handler.
 func runPickShortGolden(t *testing.T, ex pinnedExample) {
@@ -43,23 +71,29 @@ func runPickShortGolden(t *testing.T, ex pinnedExample) {
 	if err := cloudevents.DataAs(evt, &data); err != nil {
 		t.Fatalf("data: %v", err)
 	}
-	ref, lineNo, want := data.OrderRef, data.LineNo, workunit.Shorted
-	if ref == "" || lineNo == 0 {
-		ref, lineNo, want = "order-x", 1, workunit.Released
+	id, ref, lineNo, want := data.WorkUnitId, data.OrderRef, data.LineNo, workunit.Shorted
+	if id == "" && (ref == "" || lineNo == 0) {
+		want = workunit.Released
 	}
-	consumer, workUnits := newPickShortFixture(t, ref, lineNo)
+	if id == "" {
+		id = "wu-short"
+	}
+	if ref == "" || lineNo == 0 {
+		ref, lineNo = "order-x", 1
+	}
+	consumer, workUnits := newPickShortFixture(t, ref, lineNo, id)
 	for range 2 { // the second delivery changes nothing
 		if err := consumer.handleFulfillmentEvent(ctx, evt); err != nil {
 			t.Fatalf("handle: %v", err)
 		}
-		unit, err := workUnits.FindById(ctx, "wu-short")
+		unit, err := workUnits.FindById(ctx, id)
 		if err != nil || unit.State() != want {
 			t.Fatalf("unit %v, %v; want %v", unit, err, want)
 		}
 	}
 }
 
-func newPickShortFixture(t *testing.T, ref string, lineNo int) (*Consumer, *memory.WorkUnitRepo) {
+func newPickShortFixture(t *testing.T, ref string, lineNo int, ids ...string) (*Consumer, *memory.WorkUnitRepo) {
 	t.Helper()
 	ctx := context.Background()
 	workUnits, pools := memory.NewWorkUnitRepo(), memory.NewWorkPoolRepo()
@@ -69,13 +103,19 @@ func newPickShortFixture(t *testing.T, ref string, lineNo int) (*Consumer, *memo
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := usecases.NewEnqueueWorkUnit(workUnits, pools, publisher, clock).Execute(ctx, usecases.EnqueueWorkUnitRequest{
-		WorkUnitId: "wu-short", PathId: path, CPT: shared.NewCPT(clock.At.Add(time.Hour)), Reference: ref, LineNo: lineNo,
-	}); err != nil {
-		t.Fatal(err)
+	enqueue := usecases.NewEnqueueWorkUnit(workUnits, pools, publisher, clock)
+	release := usecases.NewReleaseNextWork(pools, workUnits, publisher, clock)
+	for _, id := range ids {
+		if _, err := enqueue.Execute(ctx, usecases.EnqueueWorkUnitRequest{
+			WorkUnitId: id, PathId: path, CPT: shared.NewCPT(clock.At.Add(time.Hour)), Reference: ref, LineNo: lineNo,
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := usecases.NewReleaseNextWork(pools, workUnits, publisher, clock).Execute(ctx, usecases.ReleaseNextWorkRequest{PathId: path}); err != nil {
-		t.Fatal(err)
+	for range ids {
+		if _, err := release.Execute(ctx, usecases.ReleaseNextWorkRequest{PathId: path}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	record := usecases.NewRecordCompletion(workUnits, pools, publisher, clock)
 	c := (&Consumer{catalogue: testCatalogue()}).WithPickShort(

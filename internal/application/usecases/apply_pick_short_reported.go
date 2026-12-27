@@ -2,6 +2,7 @@ package usecases
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/claudioed/wes-work-planning/internal/application/ports"
@@ -23,8 +24,9 @@ const (
 )
 
 // ApplyPickShortReported frees the WIP slot of the work unit a short pick was
-// reported on (ADR-0062). The event names a fulfillment task, not a work
-// unit, so the unit is found by its order reference and line number.
+// reported on (ADR-0062). The unit is the one the event names (work_unit_id);
+// when it names none, or one this context never planned, it is found by order
+// reference and line number.
 type ApplyPickShortReported struct {
 	workUnits        ports.WorkUnitRepo
 	recordCompletion *RecordCompletion
@@ -45,6 +47,7 @@ func (uc *ApplyPickShortReported) WithUnitOfWork(u ports.UnitOfWork) *ApplyPickS
 
 type ApplyPickShortReportedRequest struct {
 	EventId    string
+	WorkUnitId string
 	OrderRef   string
 	LineNo     int
 	OccurredAt time.Time
@@ -54,7 +57,7 @@ type ApplyPickShortReportedRequest struct {
 func (uc *ApplyPickShortReported) Execute(ctx context.Context, req ApplyPickShortReportedRequest) (PickShortOutcome, error) {
 	outcome := PickShortApplied
 	alreadyProcessed, err := onceAtomically(ctx, uc.uow, uc.processed, req.EventId, req.OccurredAt, func(ctx context.Context) error {
-		id, err := uc.releasedPickUnit(ctx, req.OrderRef, req.LineNo)
+		id, err := uc.shortedUnit(ctx, req)
 		if err != nil {
 			return err
 		}
@@ -71,6 +74,28 @@ func (uc *ApplyPickShortReported) Execute(ctx context.Context, req ApplyPickShor
 		return PickShortAlreadyProcessed, nil
 	}
 	return outcome, nil
+}
+
+// shortedUnit returns the id of the unit to short, or "" when the event
+// identifies none. A known WorkUnitId is authoritative: when that unit cannot
+// be shorted, the order line is NOT searched, since that would free the slot
+// of a unit the event does not mean.
+func (uc *ApplyPickShortReported) shortedUnit(ctx context.Context, req ApplyPickShortReportedRequest) (string, error) {
+	if req.WorkUnitId != "" {
+		u, err := uc.workUnits.FindById(ctx, req.WorkUnitId)
+		switch {
+		case err == nil:
+			// A transfer pick has no order line, so only its id finds it.
+			pick := isPickWork(u.WorkKind()) || u.WorkKind() == workunit.WorkKindTransferPick
+			if u.State() != workunit.Released || !pick {
+				return "", nil
+			}
+			return u.Id(), nil
+		case !errors.Is(err, ports.ErrNotFound):
+			return "", err
+		}
+	}
+	return uc.releasedPickUnit(ctx, req.OrderRef, req.LineNo)
 }
 
 // releasedPickUnit returns the id of the single Released pick unit of the

@@ -224,12 +224,13 @@ other error is retried and then dead-lettered.
 
 ### `warehouse.fulfillment.events` — `com.warehouse.wes.fulfillment-execution.task.PickShortReported`
 
-A pick the floor could not execute in full (ADR 0062). The event names no work
-unit, so `ApplyPickShortReported` takes the single `Released` pick unit with
-reference `data.order_ref` and line `data.line_no`, ends it `Shorted` and frees
-its WIP slot. No `WorkUnitCompleted` is published. Without `order_ref` or
-`line_no`, with no match or with more than one, the event is an INFO-logged,
-processed skip.
+A pick the floor could not execute in full (ADR 0062).
+`ApplyPickShortReported` ends the unit named by `data.work_unit_id` `Shorted`
+and frees its WIP slot. When that field is absent or names no unit planned
+here, it takes the single `Released` pick unit with reference `data.order_ref`
+and line `data.line_no`. No `WorkUnitCompleted` is published. A named unit that
+is not a `Released` pick is not replaced by the order line's one; that case, no
+match and more than one match are INFO-logged, processed skips.
 
 ### `warehouse.order-management.events` — `com.warehouse.wes.order-management.order.OrderAllocated`, `...OrderPartiallyAllocated`
 

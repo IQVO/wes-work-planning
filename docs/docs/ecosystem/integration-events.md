@@ -189,6 +189,14 @@ back. Projected into `UsableInventoryObserved`, keyed by **SKU**, read at
 Keyed by SKU and not by path deliberately: Inventory reservations are
 SKU-scoped, and a SKU-to-path mapping does not exist in the domain.
 
+### `warehouse.inventory.events` — `com.warehouse.wms.inventory-storage.count.CountTaskRaised`, `...CountTaskCompleted` (opt-in, ADR-0063)
+
+Only with `COUNT_MODE=kafka` (default `off`), under `COUNT_CONSUMER_GROUP`.
+A raised task plans `count-<count_task_id>` on path `COUNT` with CPT `due_at`;
+its `WorkReleased` carries `count {count_task_id, bin, sku?, reason}`. A
+completion cancels the unit while it is still Pending. Poison goes to
+`warehouse.inventory.events.dlq`. See [ADR-0063](../adr/0063-count-work.md).
+
 ### `warehouse.fulfillment.events` — `com.warehouse.wes.fulfillment-execution.task.TaskCompleted`
 
 ```json
@@ -213,6 +221,15 @@ consumer treats that as a deliberate skip: an INFO log with `event_id`,
 `work_unit_id`, `task_id` and `task_type` (optional `data.task_type`, read for
 logging only), marked processed, and neither retried nor dead-lettered. Any
 other error is retried and then dead-lettered.
+
+### `warehouse.fulfillment.events` — `com.warehouse.wes.fulfillment-execution.task.PickShortReported`
+
+A pick the floor could not execute in full (ADR 0062). The event names no work
+unit, so `ApplyPickShortReported` takes the single `Released` pick unit with
+reference `data.order_ref` and line `data.line_no`, ends it `Shorted` and frees
+its WIP slot. No `WorkUnitCompleted` is published. Without `order_ref` or
+`line_no`, with no match or with more than one, the event is an INFO-logged,
+processed skip.
 
 ### `warehouse.order-management.events` — `com.warehouse.wes.order-management.order.OrderAllocated`, `...OrderPartiallyAllocated`
 

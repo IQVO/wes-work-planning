@@ -69,6 +69,10 @@ type serving struct {
 	stopAutomation func(ctx context.Context)
 	// pickSource is what PICK_SOURCE_MODE selected (ADR-0053).
 	pickSource usecases.PickSourceMode
+	// count is what COUNT_MODE selected (ADR-0063); stopCount is set while
+	// its consumer runs (never when off).
+	count     countConfig
+	stopCount func(ctx context.Context)
 	// flowSampler raises the flow alarms with no caller (ADR-0057); nil when
 	// FLOW_SAMPLER_INTERVAL=0. stopFlowSampler is set while it runs.
 	flowSampler     *schedule.FlowSampler
@@ -93,6 +97,7 @@ type servingDeps struct {
 	replenishment           replenishmentWiring
 	automation              automationenv.Settings
 	pickSource              usecases.PickSourceMode
+	count                   countConfig
 	packViewGroupID         string
 	flowSampler             *schedule.FlowSampler
 	backlogPublisher        *schedule.BacklogPublisher
@@ -131,6 +136,7 @@ func newServing(d servingDeps) *serving {
 		replenishment:           d.replenishment,
 		automation:              d.automation,
 		pickSource:              d.pickSource,
+		count:                   d.count,
 		packViewGroupID:         d.packViewGroupID,
 		flowSampler:             d.flowSampler,
 		backlogPublisher:        d.backlogPublisher,
@@ -208,6 +214,10 @@ func (s *serving) run(ctx context.Context) error {
 	// the local pack-level copy; always on (ADR-0044).
 	s.startPackLevelConsumer()
 	defer s.stopPackLevelConsumerBounded()
+
+	// The count-task consumer (ADR-0063) plans COUNT work; opt-in.
+	s.startCountConsumer()
+	defer s.stopCountConsumerBounded()
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
@@ -324,7 +334,9 @@ func (s *serving) newInboundConsumer(groupID string) *inboundkafka.Consumer {
 	applySlotPlanApproved := usecases.NewApplySlotPlanApproved(s.repos.workUnits, s.repos.relocations, s.repos.pools, s.repos.slotPlans,
 		s.repos.processedEvts, s.catalogue, s.publisher, s.clock).WithUnitOfWork(s.repos.uow).WithCPTHorizon(relocationCPTHorizon())
 	return inboundkafka.NewConsumer(brokerList(s.kafkaBrokers), groupID, observeLabor, observeInventory, applyTaskCompleted, applyOrderAllocated, applyWorkDemandReleased, s.catalogue, s.logger).
-		WithSlotPlans(applySlotPlanApproved)
+		WithSlotPlans(applySlotPlanApproved).
+		// ADR-0062: PickShortReported frees the shorted unit's WIP slot.
+		WithPickShort(usecases.NewApplyPickShortReported(s.repos.workUnits, s.recordCompletion, s.repos.processedEvts).WithUnitOfWork(s.repos.uow))
 }
 
 // gracefulShutdown drains the process (ADR-0023 §graceful shutdown):
@@ -360,6 +372,7 @@ func (s *serving) gracefulShutdown(cancelConsumer context.CancelFunc, consumer *
 	s.stopReplenishmentConsumer(ctx)
 	s.stopAutomationCapacityConsumer(ctx)
 	s.stopPackLevelConsumer(ctx)
+	s.stopCountConsumer(ctx)
 	s.cancelCatalogueConsumer()
 	if s.kafkaCatalogue != nil {
 		_ = s.kafkaCatalogue.Close()

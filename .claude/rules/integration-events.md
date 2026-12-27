@@ -148,7 +148,12 @@ never parsed as a legacy shape.
 3. `warehouse.fulfillment.events`,
    `com.warehouse.wes.fulfillment-execution.task.TaskCompleted` → calls the
    existing `RecordCompletion` use case directly (closes the
-   Execution → Orchestration feedback loop).
+   Execution → Orchestration feedback loop). The same topic's
+   `...task.PickShortReported` ends the order line's released work unit in
+   `Shorted` and frees its WIP slot (ADR-0062).
+   With `COUNT_MODE=kafka` (default off) a separate consumer
+   (`COUNT_CONSUMER_GROUP`) reads `warehouse.inventory.events` for
+   `CountTaskRaised` / `CountTaskCompleted` (ADR-0063).
 4. `warehouse.order-management.events`,
    `com.warehouse.wes.order-management.order.OrderAllocated` /
    `com.warehouse.wes.order-management.order.OrderPartiallyAllocated`

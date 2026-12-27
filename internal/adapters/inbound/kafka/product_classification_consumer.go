@@ -80,6 +80,7 @@ const (
 //     redelivered to whichever member owns the partition next.
 type ProductClassificationConsumer struct {
 	reader       messageReader
+	topic        string // for log lines only; the reader owns the subscription
 	observe      *usecases.ObserveProductClassification
 	logger       *slog.Logger
 	retryInitial time.Duration
@@ -104,7 +105,9 @@ func NewProductClassificationConsumerForTopic(brokers []string, groupID, topic s
 		// copy fills from history; afterwards the committed offsets win.
 		StartOffset: kafkago.FirstOffset,
 	})
-	return newProductClassificationConsumer(reader, observe, logger)
+	c := newProductClassificationConsumer(reader, observe, logger)
+	c.topic = topic
+	return c
 }
 
 func newProductClassificationConsumer(reader messageReader, observe *usecases.ObserveProductClassification, logger *slog.Logger) *ProductClassificationConsumer {
@@ -113,6 +116,7 @@ func newProductClassificationConsumer(reader messageReader, observe *usecases.Ob
 	}
 	return &ProductClassificationConsumer{
 		reader:       reader,
+		topic:        cloudevents.TopicProductMasterEvents,
 		observe:      observe,
 		logger:       logger,
 		retryInitial: classificationRetryInitial,
@@ -133,6 +137,9 @@ func (c *ProductClassificationConsumer) Run(ctx context.Context) error {
 			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 				return nil
 			}
+			if rideOutRebalance(ctx, c.logger, c.topic, opFetch, err) {
+				continue
+			}
 			return fmt.Errorf("product classification consumer: fetch: %w", err)
 		}
 		if err := c.handle(ctx, msg); err != nil {
@@ -143,6 +150,9 @@ func (c *ProductClassificationConsumer) Run(ctx context.Context) error {
 		if err := c.reader.CommitMessages(ctx, msg); err != nil {
 			if ctx.Err() != nil {
 				return nil
+			}
+			if rideOutRebalance(ctx, c.logger, c.topic, opCommit, err) {
+				continue
 			}
 			return fmt.Errorf("product classification consumer: commit: %w", err)
 		}

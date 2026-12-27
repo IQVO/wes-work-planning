@@ -108,6 +108,10 @@ tuned_groups="$(render --set config.consumerGroup=g1 --set config.productClassif
 [[ "$(env_value "$tuned_groups" REPLENISHMENT_CONSUMER_GROUP)" == "g3" ]] || fail "config.replenishmentConsumerGroup is not rendered"
 [[ "$(env_value "$tuned_groups" PACK_VIEW_CONSUMER_GROUP)" == "g4" ]] || fail "config.packViewConsumerGroup is not rendered"
 
+# ADR-0063: count work renders OFF by default.
+[[ "$(env_value "$api_deployment" COUNT_MODE)" == "off" ]] || fail "COUNT_MODE must render off by default"
+[[ "$(env_value "$api_deployment" COUNT_CONSUMER_GROUP)" == "wes-work-planning-count" ]] || fail "COUNT_CONSUMER_GROUP is not rendered by default"
+
 # ADR-0052: the automation capacity rule renders OFF by default on every binary that releases.
 [[ "$(env_value "$api_deployment" AUTOMATION_CAPACITY_MODE)" == "off" ]] || fail "AUTOMATION_CAPACITY_MODE must render off by default (api)"
 [[ "$(env_value "$api_deployment" AUTOMATION_OPEN_WORK_FACTOR)" == "0" ]] || fail "AUTOMATION_OPEN_WORK_FACTOR must render 0 by default (api)"
@@ -128,9 +132,10 @@ done
 pick_on="$(render --set config.pickSourceMode=allocation --show-only templates/deployment.yaml)"
 [[ "$(env_value "$pick_on" PICK_SOURCE_MODE)" == "allocation" ]] || fail "config.pickSourceMode is not rendered"
 
-# No permissive / off / log value and no in-memory mention anywhere. The one legitimate "off" is
-# AUTOMATION_CAPACITY_MODE (ADR-0052, opt-in, default off), so its value line is dropped first.
-if sed '/name: AUTOMATION_CAPACITY_MODE/{n;d;}' <<<"$all_docs" | grep -qiE 'value: "?(permissive|off|log)"?$'; then fail "the render carries permissive/off/log, which the binaries reject at boot"; fi
+# No permissive / off / log value and no in-memory mention anywhere. The legitimate "off"s are
+# AUTOMATION_CAPACITY_MODE (ADR-0052) and COUNT_MODE (ADR-0063), both opt-in, so their value
+# lines are dropped first.
+if sed -e '/name: AUTOMATION_CAPACITY_MODE/{n;d;}' -e '/name: COUNT_MODE/{n;d;}' <<<"$all_docs" | grep -qiE 'value: "?(permissive|off|log)"?$'; then fail "the render carries permissive/off/log, which the binaries reject at boot"; fi
 if grep -q 'DATABASE_URL: ""' <<<"$all_docs"; then fail "an empty DATABASE_URL must never be rendered"; fi
 if grep -qi 'in-memory' <<<"$all_docs"$'\n'"$notes"; then fail "the render mentions an in-memory mode"; fi
 

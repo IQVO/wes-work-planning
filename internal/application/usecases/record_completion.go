@@ -151,3 +151,24 @@ func (uc *RecordCompletion) admitWaiting(ctx context.Context, pool *release.Work
 	}
 	return admitted, nil
 }
+
+// ExecuteShort ends a released unit whose pick was short (ADR-0062): it frees
+// the WIP slot exactly as a completion does, but the unit ends Shorted and no
+// WorkUnitCompleted is published.
+func (uc *RecordCompletion) ExecuteShort(ctx context.Context, req RecordCompletionRequest) error {
+	return retryOnPoolConflict(ctx, func(ctx context.Context) error {
+		unit, err := uc.workUnits.FindById(ctx, req.WorkUnitId)
+		if err != nil {
+			return err
+		}
+		if err := unit.Short(uc.clock.Now()); err != nil {
+			return err
+		}
+		return atomically(ctx, uc.uow, func(ctx context.Context) error {
+			if err := uc.completePoolEntry(ctx, unit); err != nil {
+				return err
+			}
+			return uc.workUnits.Save(ctx, unit)
+		})
+	})
+}

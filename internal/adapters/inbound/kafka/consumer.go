@@ -78,6 +78,7 @@ type Consumer struct {
 	observeLabor            *usecases.ObserveLaborPlan
 	observeInventory        *usecases.ObserveInventoryChange
 	applyTaskCompleted      *usecases.ApplyTaskCompleted
+	applyPickShort          *usecases.ApplyPickShortReported
 	applyOrderAllocated     *usecases.ApplyOrderAllocated
 	applyWorkDemandReleased *usecases.ApplyWorkDemandReleased
 	applySlotPlanApproved   *usecases.ApplySlotPlanApproved
@@ -87,6 +88,13 @@ type Consumer struct {
 
 func NewConsumer(brokers []string, groupID string, observeLabor *usecases.ObserveLaborPlan, observeInventory *usecases.ObserveInventoryChange, applyTaskCompleted *usecases.ApplyTaskCompleted, applyOrderAllocated *usecases.ApplyOrderAllocated, applyWorkDemandReleased *usecases.ApplyWorkDemandReleased, catalogue ports.PathCatalogue, logger *slog.Logger) *Consumer {
 	return newConsumer(brokers, groupID, cloudevents.TopicFulfillmentEvents, observeLabor, observeInventory, applyTaskCompleted, applyOrderAllocated, applyWorkDemandReleased, catalogue, logger)
+}
+
+// WithPickShort enables PickShortReported from the fulfillment topic
+// (ADR-0062).
+func (c *Consumer) WithPickShort(uc *usecases.ApplyPickShortReported) *Consumer {
+	c.applyPickShort = uc
+	return c
 }
 
 // NewConsumerForFulfillmentTopic is NewConsumer with the
@@ -175,6 +183,14 @@ func (c *Consumer) Close() error {
 	return errors.Join(errs...)
 }
 
+// groupReader is the slice of *kafkago.Reader the consume loop uses, so the
+// fetch/commit error handling can be unit-tested with a fake reader.
+type groupReader interface {
+	FetchMessage(ctx context.Context) (kafkago.Message, error)
+	CommitMessages(ctx context.Context, msgs ...kafkago.Message) error
+	Config() kafkago.ReaderConfig
+}
+
 // stream pairs one consumed topic's reader with its handler.
 type stream struct {
 	reader *kafkago.Reader
@@ -212,12 +228,15 @@ func (c *Consumer) Run(ctx context.Context) error {
 	return nil
 }
 
-func (c *Consumer) consumeLoop(ctx context.Context, reader *kafkago.Reader, handle func(context.Context, ce.Event) error) error {
+func (c *Consumer) consumeLoop(ctx context.Context, reader groupReader, handle func(context.Context, ce.Event) error) error {
 	for {
 		msg, err := reader.FetchMessage(ctx)
 		if err != nil {
 			if errors.Is(err, context.Canceled) {
 				return nil
+			}
+			if rideOutRebalance(ctx, c.logger, reader.Config().Topic, opFetch, err) {
+				continue // the reader rejoins the group by itself; fetch again
 			}
 			return err
 		}
@@ -251,8 +270,10 @@ func (c *Consumer) consumeLoop(ctx context.Context, reader *kafkago.Reader, hand
 // anyway: one poison message must never block every other event behind
 // it on this partition (mirrors order-management's RepromiseConsumer
 // DLQ design, ADR-0025 there). Only a commit failure or a DLQ publish
-// failure aborts the consume loop, which is the error this returns.
-func (c *Consumer) handleMessage(ctx context.Context, reader *kafkago.Reader, msg kafkago.Message, handle func(context.Context, ce.Event) error) error {
+// failure aborts the consume loop, which is the error this returns. A commit
+// that fails because the group is rebalancing does not: the message stays
+// uncommitted and is redelivered.
+func (c *Consumer) handleMessage(ctx context.Context, reader groupReader, msg kafkago.Message, handle func(context.Context, ce.Event) error) error {
 	topic := reader.Config().Topic
 
 	msgCtx, span := otelkafka.StartConsumeSpan(otelkafka.Extract(ctx, &msg), topic,
@@ -266,6 +287,9 @@ func (c *Consumer) handleMessage(ctx context.Context, reader *kafkago.Reader, ms
 	}
 	if err := reader.CommitMessages(ctx, msg); err != nil {
 		recordSpanError(span, err)
+		if rideOutRebalance(ctx, c.logger, topic, opCommit, err) {
+			return nil // left uncommitted: redelivered once the group settles
+		}
 		return err
 	}
 	return nil

@@ -3,13 +3,19 @@
 // complete twice.
 package workunit
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 var (
 	ErrAlreadyReleased  = errors.New("work unit is already released")
 	ErrNotReleased      = errors.New("work unit must be released before it can complete")
 	ErrAlreadyCompleted = errors.New("work unit is already completed")
 	ErrUnknownState     = errors.New("unknown work unit state")
+	// ErrShorted marks a transition on a Shorted unit (ADR-0062). It wraps
+	// ErrAlreadyCompleted: the unit is finished, and callers treat it so.
+	ErrShorted = fmt.Errorf("work unit was shorted: %w", ErrAlreadyCompleted)
 	// ErrMissingTransitionTime marks a persisted Released/Completed work
 	// unit whose released_at/completed_at is NULL: the stored row
 	// contradicts its own state and cannot be rehydrated.
@@ -32,6 +38,9 @@ var (
 	// characters), no SKU or bin, equal bins, or a quantity below 1
 	// (ADR-0042).
 	ErrInvalidReplenishmentMove = errors.New("invalid replenishment move")
+	// ErrInvalidCountWork marks a count task that is incomplete: no task id
+	// (or one longer than 200 characters), no bin or no reason (ADR-0063).
+	ErrInvalidCountWork = errors.New("invalid count work")
 	// ErrCancelled marks a transition attempted on a Cancelled work unit:
 	// Cancelled is terminal (ADR-0040).
 	ErrCancelled = errors.New("work unit is cancelled")

@@ -64,9 +64,12 @@ const (
 // never a suffix match); they must stay byte-identical to the publishers'.
 const (
 	TypeShiftPlanCommitted      = "com.warehouse.wes.workforce-management.shiftplan.ShiftPlanCommitted"
+	TypeCountTaskRaised         = "com.warehouse.wms.inventory-storage.count.CountTaskRaised"
+	TypeCountTaskCompleted      = "com.warehouse.wms.inventory-storage.count.CountTaskCompleted"
 	TypeStockReserved           = "com.warehouse.wms.inventory-storage.reservation.StockReserved"
 	TypeReservationRevoked      = "com.warehouse.wms.inventory-storage.reservation.ReservationRevoked"
 	TypeTaskCompleted           = "com.warehouse.wes.fulfillment-execution.task.TaskCompleted"
+	TypePickShortReported       = "com.warehouse.wes.fulfillment-execution.task.PickShortReported"
 	TypeOrderAllocated          = "com.warehouse.wes.order-management.order.OrderAllocated"
 	TypeOrderPartiallyAllocated = "com.warehouse.wes.order-management.order.OrderPartiallyAllocated"
 	TypeWorkDemandReleased      = "com.warehouse.wes.network-inventory-planning.workdemand.WorkDemandReleased"

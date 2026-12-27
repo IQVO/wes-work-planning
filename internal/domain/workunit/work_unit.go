@@ -17,6 +17,9 @@ const (
 	// Cancelled is terminal: a Pending unit withdrawn before release (a
 	// superseded slot plan's move, ADR-0040). It is never released.
 	Cancelled
+	// Shorted is terminal: a Released unit whose pick the floor could not
+	// execute in full (ADR-0062). Its WIP slot is free; it never completes.
+	Shorted
 )
 
 func (s State) String() string {
@@ -29,6 +32,8 @@ func (s State) String() string {
 		return "Completed"
 	case Cancelled:
 		return "Cancelled"
+	case Shorted:
+		return "Shorted"
 	default:
 		return "Unknown"
 	}
@@ -36,7 +41,7 @@ func (s State) String() string {
 
 // ParseState validates and converts the persisted string form of a State
 // (the inverse of State.String). Anything that is not exactly Pending,
-// Released, Completed or Cancelled — including "" and "Unknown" — is rejected with
+// Released, Completed, Cancelled or Shorted — including "" and "Unknown" — is rejected with
 // ErrUnknownState, so a corrupt stored value can never become an invalid
 // state inside an aggregate.
 func ParseState(value string) (State, error) {
@@ -49,6 +54,8 @@ func ParseState(value string) (State, error) {
 		return Completed, nil
 	case Cancelled.String():
 		return Cancelled, nil
+	case Shorted.String():
+		return Shorted, nil
 	default:
 		return Pending, ErrUnknownState
 	}
@@ -70,6 +77,7 @@ type WorkUnit struct {
 	lineNo      int
 	relocation  *RelocationMove
 	replenish   *ReplenishmentMove
+	count       *CountWork
 	pick        *PickPlan
 	caseBreak   *CaseBreak
 	blockedBy   string
@@ -77,6 +85,7 @@ type WorkUnit struct {
 	releasedAt  *time.Time
 	completedAt *time.Time
 	cancelledAt *time.Time
+	shortedAt   *time.Time
 }
 
 // Option customises a WorkUnit at construction (the functional-options
@@ -431,6 +440,9 @@ func (w *WorkUnit) Complete(at time.Time) error {
 	if w.state == Completed {
 		return ErrAlreadyCompleted
 	}
+	if w.state == Shorted {
+		return ErrShorted
+	}
 	if w.state == Cancelled {
 		return ErrCancelled
 	}
@@ -444,3 +456,25 @@ func (w *WorkUnit) Complete(at time.Time) error {
 
 func (w *WorkUnit) ReleasedAt() *time.Time  { return w.releasedAt }
 func (w *WorkUnit) CompletedAt() *time.Time { return w.completedAt }
+
+// Short ends a released unit whose pick was reported short (ADR-0062). The
+// same transitions as Complete are refused, but the unit ends Shorted, so it
+// is never counted as completed work.
+func (w *WorkUnit) Short(at time.Time) error {
+	switch w.state {
+	case Completed:
+		return ErrAlreadyCompleted
+	case Shorted:
+		return ErrShorted
+	case Cancelled:
+		return ErrCancelled
+	case Pending:
+		return ErrNotReleased
+	}
+	w.state = Shorted
+	w.shortedAt = &at
+	return nil
+}
+
+// ShortedAt is when the unit was shorted; nil unless Shorted.
+func (w *WorkUnit) ShortedAt() *time.Time { return w.shortedAt }

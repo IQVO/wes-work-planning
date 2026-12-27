@@ -46,23 +46,27 @@ func (r *WorkUnitRepo) Save(ctx context.Context, unit *workunit.WorkUnit) error 
 	repl, _ := unit.Replenishment()
 	pick, _ := unit.Pick()
 	brk, _ := unit.CaseBreak()
+	count, _ := unit.Count()
 	_, err := querierFrom(ctx, r.pool).Exec(ctx, `
 		INSERT INTO work_units (id, path_id, cpt, reference, sku, gift_wrap, transfer_ref, work_kind, site_id, quantity, state, released_at, completed_at, line_no,
 			relocation_plan_id, relocation_move_seq, relocation_kind, from_slot, to_slot, blocked_by, cancelled_at,
 			replenishment_request_id, replenishment_from_bin, replenishment_to_bin, replenishment_priority,
-			pick_unit, pick_from_bin, case_break_lpn, case_break_loose_bin, case_break_pick_task_id, pick_container_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31)
+			pick_unit, pick_from_bin, case_break_lpn, case_break_loose_bin, case_break_pick_task_id, pick_container_id, shorted_at,
+			count_task_id, count_bin, count_reason)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35)
 		ON CONFLICT (id) DO UPDATE SET
 			path_id = $2, cpt = $3, reference = $4, sku = $5, gift_wrap = $6, transfer_ref = $7, work_kind = $8, site_id = $9, quantity = $10, state = $11, released_at = $12, completed_at = $13, line_no = $14,
 			relocation_plan_id = $15, relocation_move_seq = $16, relocation_kind = $17, from_slot = $18, to_slot = $19, blocked_by = $20, cancelled_at = $21,
 			replenishment_request_id = $22, replenishment_from_bin = $23, replenishment_to_bin = $24, replenishment_priority = $25,
-			pick_unit = $26, pick_from_bin = $27, case_break_lpn = $28, case_break_loose_bin = $29, case_break_pick_task_id = $30, pick_container_id = $31
+			pick_unit = $26, pick_from_bin = $27, case_break_lpn = $28, case_break_loose_bin = $29, case_break_pick_task_id = $30, pick_container_id = $31, shorted_at = $32,
+			count_task_id = $33, count_bin = $34, count_reason = $35
 	`, unit.Id(), unit.PathId().String(), unit.CPT().Time(), unit.Reference(), unit.SKU(), unit.GiftWrap(),
 		unit.TransferRef(), unit.WorkKind().String(), unit.SiteId(), unit.Quantity(),
 		unit.State().String(), unit.ReleasedAt(), unit.CompletedAt(), lineNoToColumn(unit.LineNo()),
 		move.PlanId, move.MoveSeq, move.Kind.String(), move.FromSlot, move.ToSlot, unit.BlockedBy(), unit.CancelledAt(),
 		repl.RequestId, repl.FromBin, repl.ToBin, repl.Priority.String(),
-		pick.Unit.String(), pick.FromBin, brk.LPN, brk.LooseBin, brk.PickTaskId, pick.ContainerID)
+		pick.Unit.String(), pick.FromBin, brk.LPN, brk.LooseBin, brk.PickTaskId, pick.ContainerID, unit.ShortedAt(),
+		count.TaskId, count.Bin, count.Reason)
 	return err
 }
 
@@ -72,7 +76,8 @@ const workUnitColumns = `id, path_id, cpt, reference, sku, gift_wrap, state, rel
 	transfer_ref, work_kind, site_id, quantity, line_no,
 	relocation_plan_id, relocation_move_seq, relocation_kind, from_slot, to_slot, blocked_by, cancelled_at,
 	replenishment_request_id, replenishment_from_bin, replenishment_to_bin, replenishment_priority,
-	pick_unit, pick_from_bin, case_break_lpn, case_break_loose_bin, case_break_pick_task_id, pick_container_id`
+	pick_unit, pick_from_bin, case_break_lpn, case_break_loose_bin, case_break_pick_task_id, pick_container_id, shorted_at,
+	count_task_id, count_bin, count_reason`
 
 // workUnitRow is one work_units row as stored.
 type workUnitRow struct {
@@ -83,6 +88,7 @@ type workUnitRow struct {
 	lineNo                               *int
 	cpt                                  time.Time
 	releasedAt, completedAt, cancelledAt *time.Time
+	shortedAt                            *time.Time
 	relocationPlanId, relocationKind     string
 	relocationMoveSeq                    int
 	fromSlot, toSlot, blockedBy          string
@@ -94,6 +100,8 @@ type workUnitRow struct {
 	// are "" for every unit that is not pack-aware work.
 	pickUnit, pickFromBin, pickContainerId               string
 	caseBreakLPN, caseBreakLooseBin, caseBreakPickTaskId string
+	// count* are the ADR-0063 columns; "" unless COUNT work.
+	countTaskId, countBin, countReason string
 }
 
 func (w *workUnitRow) dest() []any {
@@ -101,7 +109,8 @@ func (w *workUnitRow) dest() []any {
 		&w.transferRef, &w.workKind, &w.siteId, &w.quantity, &w.lineNo,
 		&w.relocationPlanId, &w.relocationMoveSeq, &w.relocationKind, &w.fromSlot, &w.toSlot, &w.blockedBy, &w.cancelledAt,
 		&w.replenishmentRequestId, &w.replenishmentFromBin, &w.replenishmentToBin, &w.replenishmentPriority,
-		&w.pickUnit, &w.pickFromBin, &w.caseBreakLPN, &w.caseBreakLooseBin, &w.caseBreakPickTaskId, &w.pickContainerId}
+		&w.pickUnit, &w.pickFromBin, &w.caseBreakLPN, &w.caseBreakLooseBin, &w.caseBreakPickTaskId, &w.pickContainerId, &w.shortedAt,
+		&w.countTaskId, &w.countBin, &w.countReason}
 }
 
 // missingTimestamp reports a Released/Completed/Cancelled row whose
@@ -152,6 +161,9 @@ func checkLifecycleTimestamps(row workUnitRow, st workunit.State) error {
 		if st == workunit.Completed && row.completedAt == nil {
 			return missingTimestamp(row.id, st, "completed_at")
 		}
+		if st == workunit.Shorted && row.shortedAt == nil {
+			return missingTimestamp(row.id, st, "shorted_at")
+		}
 		return nil
 	}
 }
@@ -178,6 +190,7 @@ func descriptiveSnapshot(row workUnitRow, st workunit.State, pathId shared.PathI
 		ReleasedAt:  row.releasedAt,
 		CompletedAt: row.completedAt,
 		CancelledAt: row.cancelledAt,
+		ShortedAt:   row.shortedAt,
 	}
 	if row.workKind != "" {
 		kind, err := workunit.ParseWorkKind(row.workKind)
@@ -192,67 +205,10 @@ func descriptiveSnapshot(row workUnitRow, st workunit.State, pathId shared.PathI
 	if err := replenishmentColumns(&snap, row); err != nil {
 		return snap, err
 	}
+	if err := countColumns(&snap, row); err != nil {
+		return snap, err
+	}
 	return snap, packAwareColumns(&snap, row)
-}
-
-// packAwareColumns rehydrates the pick plan of a CASE_PICK / EACH_PICK row
-// and the case break of a BREAK_CASE row (ADR-0045) from their own columns
-// plus the row's sku and quantity; a corrupt unit or an incomplete value
-// fails loud, like the other kinds.
-func packAwareColumns(snap *workunit.Snapshot, row workUnitRow) error {
-	if row.pickUnit != "" {
-		plan, err := workunit.NewPickPlan(row.sku, row.quantity, row.pickUnit, row.pickFromBin)
-		if err != nil {
-			return fmt.Errorf("rehydrate work unit %q: %w", row.id, err)
-		}
-		if plan, err = plan.WithContainerID(row.pickContainerId); err != nil {
-			return fmt.Errorf("rehydrate work unit %q: %w", row.id, err)
-		}
-		snap.Pick = &plan
-	} else if snap.WorkKind.IsPickKind() {
-		return fmt.Errorf("rehydrate work unit %q: %s row without its pick columns: %w", row.id, snap.WorkKind, workunit.ErrInvalidPickPlan)
-	}
-	if row.caseBreakLPN != "" {
-		brk, err := workunit.NewCaseBreak(row.caseBreakLPN, row.sku, row.caseBreakLooseBin, row.caseBreakPickTaskId)
-		if err != nil {
-			return fmt.Errorf("rehydrate work unit %q: %w", row.id, err)
-		}
-		snap.CaseBreak = &brk
-	} else if snap.WorkKind == workunit.WorkKindBreakCase {
-		return fmt.Errorf("rehydrate work unit %q: BREAK_CASE row without its case break columns: %w", row.id, workunit.ErrInvalidCaseBreak)
-	}
-	return nil
-}
-
-// relocationColumn rehydrates the slot-plan move of a RELOCATE row.
-func relocationColumn(snap *workunit.Snapshot, row workUnitRow) error {
-	if row.relocationKind == "" {
-		return nil
-	}
-	move, err := workunit.NewRelocationMove(row.relocationPlanId, row.relocationMoveSeq, row.relocationKind, row.fromSlot, row.toSlot)
-	if err != nil {
-		return fmt.Errorf("rehydrate work unit %q: %w", row.id, err)
-	}
-	snap.Relocation = &move
-	return nil
-}
-
-// replenishmentColumns rehydrates the pick-face replenishment of a
-// REPLENISH row (ADR-0042) from its own columns plus the row's sku and
-// quantity; a corrupt priority or an incomplete move fails loud.
-func replenishmentColumns(snap *workunit.Snapshot, row workUnitRow) error {
-	if row.replenishmentPriority == "" {
-		if snap.WorkKind == workunit.WorkKindReplenish {
-			return fmt.Errorf("rehydrate work unit %q: REPLENISH row without its replenishment columns: %w", row.id, workunit.ErrInvalidReplenishmentMove)
-		}
-		return nil
-	}
-	move, err := workunit.NewReplenishmentMove(row.replenishmentRequestId, row.sku, row.replenishmentFromBin, row.replenishmentToBin, row.quantity, row.replenishmentPriority)
-	if err != nil {
-		return fmt.Errorf("rehydrate work unit %q: %w", row.id, err)
-	}
-	snap.Replenish = &move
-	return nil
 }
 
 func (r *WorkUnitRepo) FindById(ctx context.Context, id string) (*workunit.WorkUnit, error) {

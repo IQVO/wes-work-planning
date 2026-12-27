@@ -18,6 +18,9 @@ const (
 	// pick-face-replenishment (ADR-0042), released on the REPLENISH process
 	// path.
 	WorkKindReplenish WorkKind = "REPLENISH"
+	// WorkKindCount is one count task of inventory-storage (ADR-0063),
+	// released on the COUNT process path.
+	WorkKindCount WorkKind = "COUNT"
 	// WorkKindCasePick is a pick of whole sealed cases (ADR-0045): the
 	// operator scans the CASE GTIN; the quantity is in eaches. Released on
 	// the pick path with `pick.unit = CASE`.
@@ -52,7 +55,7 @@ func (k WorkKind) IsPickKind() bool { return k == WorkKindCasePick || k == WorkK
 // require IsTransfer (a WorkDemandReleased can never carry RELOCATE).
 func ParseWorkKind(value string) (WorkKind, error) {
 	k := WorkKind(value)
-	if k.IsTransfer() || k.IsPickKind() || k == WorkKindRelocate || k == WorkKindReplenish || k == WorkKindBreakCase {
+	if k.IsTransfer() || k.IsPickKind() || k == WorkKindRelocate || k == WorkKindReplenish || k == WorkKindBreakCase || k == WorkKindCount {
 		return k, nil
 	}
 	return "", ErrUnknownWorkKind

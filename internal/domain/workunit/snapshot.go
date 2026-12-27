@@ -24,6 +24,7 @@ type Snapshot struct {
 	LineNo      int
 	Relocation  *RelocationMove
 	Replenish   *ReplenishmentMove
+	Count       *CountWork
 	Pick        *PickPlan
 	CaseBreak   *CaseBreak
 	BlockedBy   string
@@ -31,6 +32,7 @@ type Snapshot struct {
 	ReleasedAt  *time.Time
 	CompletedAt *time.Time
 	CancelledAt *time.Time
+	ShortedAt   *time.Time
 }
 
 // Rehydrate rebuilds an aggregate from its persisted snapshot. It trusts
@@ -55,6 +57,7 @@ func Rehydrate(s Snapshot) *WorkUnit {
 		releasedAt:  s.ReleasedAt,
 		completedAt: s.CompletedAt,
 		cancelledAt: s.CancelledAt,
+		shortedAt:   s.ShortedAt,
 	}
 	if s.Relocation != nil {
 		move := *s.Relocation
@@ -63,6 +66,10 @@ func Rehydrate(s Snapshot) *WorkUnit {
 	if s.Replenish != nil {
 		move := *s.Replenish
 		w.replenish = &move
+	}
+	if s.Count != nil {
+		count := *s.Count
+		w.count = &count
 	}
 	if s.Pick != nil {
 		plan := *s.Pick

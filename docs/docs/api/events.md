@@ -193,6 +193,11 @@ the projection stays as
 
 Keyed by SKU, not by path — Inventory reservations are SKU-scoped.
 
+With `COUNT_MODE=kafka` (default `off`), its own consumer group also handles
+`...count.CountTaskRaised` (one `COUNT` work unit `count-<count_task_id>`, CPT =
+`due_at`) and `...count.CountTaskCompleted` (cancels that unit while Pending),
+see [ADR-0063](../adr/0063-count-work.md).
+
 ### `warehouse.fulfillment.events` — from `fulfillment-execution`
 
 | `type` | `data` | Effect here |

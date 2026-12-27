@@ -309,21 +309,32 @@ channels:
   warehouse.workforce-scheduling.events:
     description: |
       workforce-scheduling's integration topic (its ADR 0009; the
-      `QualificationTopic` constant in
-      `internal/adapters/inbound/kafka/qualification_consumer.go`), CONSUMED by
-      this service, not published: `source=/warehouse/workforce-scheduling`,
-      key and `subject` = the associate id. This service acts ONLY on
-      `QualificationGranted` and `QualificationRevoked` (ADR 0047) and commits
-      past every other type on the topic (`ShiftScheduled`, `ShiftCancelled`).
-      The consumer runs in `cmd/workforce` only, on the STABLE, shared consumer
-      group of the OPTIONAL `QUALIFICATION_CONSUMER_GROUP` (unset = the
-      consumer is off), starting a new group at the earliest offset;
-      `cmd/mcp` and `cmd/a2a` read the copy and never consume. This channel
-      mirrors workforce-scheduling's own apis/asyncapi.yaml read-only, which is
-      pinned in `contracts/pinned.json`.
+      `QualificationTopic` and `WorkRuleTopic` constants in
+      `internal/adapters/inbound/kafka/qualification_consumer.go` and
+      `work_rule_consumer.go`), CONSUMED by this service, not published:
+      `source=/warehouse/workforce-scheduling`. Key and `subject` = the associate
+      id for the qualification messages and the site code for
+      `WorkRulePolicyChanged`. TWO consumers read the topic, each on its own
+      group, and each commits past every type it does not act on: the
+      qualification consumer acts ONLY on `QualificationGranted` and
+      `QualificationRevoked` (ADR 0047), the work-rule consumer ONLY on
+      `WorkRulePolicyChanged` (ADR 0051). The other types of the topic
+      (`ShiftScheduled`, `ShiftCancelled`, `SchedulePublished`,
+      `AssociateScheduled`, `AssociateUnscheduled`, `CoverageGapDetected`,
+      `ScheduleAdherenceMissed`, `TimeOffApproved`, `FlexOfferOpened`,
+      `FlexOfferAccepted`, `FlexOfferClosed`) are deliberately ignored.
+      Both consumers run in `cmd/workforce` only, on STABLE, shared consumer
+      groups: the OPTIONAL `QUALIFICATION_CONSUMER_GROUP` and the OPTIONAL
+      `WORK_RULE_CONSUMER_GROUP` (unset = that consumer is off), starting a new
+      group at the earliest offset; `cmd/mcp` and `cmd/a2a` read the copies and
+      never consume. This channel mirrors workforce-scheduling's own
+      apis/asyncapi.yaml read-only, which is pinned in `contracts/pinned.json`.
+
+      The operation below describes the qualification consumer; the work-rule
+      consumer is described in the description of `WorkRulePolicyChanged`.
     subscribe:
       operationId: consumeWorkforceSchedulingEvents
-      summary: Keep the local copy of the associates' qualifications current.
+      summary: Keep the local copies of the associates' qualifications and of the sites' work-rule policy current.
       description: |
         Upsert `associate_qualifications` (one row per `associate_id` and
         `qualification`, the name compared byte for byte: never trimmed,
@@ -359,6 +370,7 @@ channels:
         oneOf:
           - $ref: "#/components/messages/QualificationGranted"
           - $ref: "#/components/messages/QualificationRevoked"
+          - $ref: "#/components/messages/WorkRulePolicyChanged"
 
 components:
   messages:
@@ -1249,6 +1261,68 @@ components:
               qualification: Pick-Ünï
               version: 5
               occurred_at: "2026-12-01T16:00:00Z"
+    WorkRulePolicyChanged:
+      name: WorkRulePolicyChanged
+      title: Work Rule Policy Changed (from workforce-scheduling, consumed)
+      summary: The work rules of a site were defined, or changed.
+      description: |
+        CONSUMED, not produced (ADR 0051). Pinned by workforce-scheduling's
+        apis/asyncapi.yaml: type
+        `com.warehouse.wms.workforce-scheduling.workrulepolicy.WorkRulePolicyChanged`
+        (the producer's subdomain segment is `wms`, its entity segment one word),
+        `source=/warehouse/workforce-scheduling`, subject and Kafka key = the site
+        code, dataschema
+        `urn:warehouse:workforce-scheduling:events:WorkRulePolicyChanged:v1`. The
+        whole policy of the site and the `version` the command produced.
+
+        The work-rule consumer (`cmd/workforce` only, group
+        `WORK_RULE_CONSUMER_GROUP`, optional: unset = off) keeps ONE value per
+        site, `max_shift_minutes`, in `site_work_rule_policy`, only when the
+        message's `version` is greater than the one held for that site (the
+        site compared byte for byte); an equal or lower version is a no-op. The
+        claim on the CloudEvents `id` and the upsert commit in one transaction,
+        so a redelivery is a no-op. The other four values are required by the
+        producer and deliberately not read or kept. A message that is not a valid
+        CloudEvents 1.0 event or that breaks the contract (a `dataschema` other
+        than the v1 URN of its own type, a subject that is not the site, a site
+        that is not 1-64 bytes of text without a control character or U+FFFD, a
+        `max_shift_minutes` outside the producer's documented 60..960, a version
+        outside 1..2147483647) is dead-lettered at once to
+        `warehouse.workforce-scheduling.events.dlq`, counted as poison and
+        committed past; a failure that is not the message's fault (the database is
+        unreachable) is retried with a capped backoff, never dead-lettered.
+
+        The value is the per-shift hours cap of the site: the policy is
+        authoritative when this context holds one for the site, including when it
+        is larger than `MAX_HOURS_PER_SHIFT`; that environment variable is the
+        fallback for a site with no policy and for an associate with no
+        `siteCode`.
+      contentType: application/cloudevents+json
+      tags:
+        - name: workforce-scheduling
+          description: Consumed from workforce-scheduling.
+      payload:
+        $ref: "#/components/schemas/WorkRulePolicyChangedEvent"
+      examples:
+        - name: defined
+          payload:
+            specversion: "1.0"
+            id: 9f7c2a1e-4b3d-4c5a-8e6f-1a2b3c4d5e08
+            source: /warehouse/workforce-scheduling
+            type: com.warehouse.wms.workforce-scheduling.workrulepolicy.WorkRulePolicyChanged
+            subject: WH1
+            datacontenttype: application/json
+            dataschema: urn:warehouse:workforce-scheduling:events:WorkRulePolicyChanged:v1
+            time: "2026-12-01T12:00:00Z"
+            data:
+              site: WH1
+              max_shift_minutes: 600
+              min_rest_minutes: 660
+              max_weekly_minutes: 2880
+              max_consecutive_days: 6
+              publish_notice_days: 14
+              version: 1
+              occurred_at: "2026-12-01T12:00:00Z"
 
   schemas:
     CloudEventBase:
@@ -2396,6 +2470,83 @@ components:
               type: integer
               minimum: 2
               description: The version of the producer's work profile after the command; the copy applies it only when greater than the one held for that name.
+            occurred_at:
+              type: string
+              format: date-time
+              description: Not kept by this service.
+    WorkRulePolicyChangedEvent:
+      type: object
+      description: |
+        CloudEvents 1.0 envelope of workforce-scheduling's WorkRulePolicyChanged, as
+        consumed here (not composed from CloudEventBase, whose `source` is this
+        service's own). Snake_case data, pinned by workforce-scheduling's
+        apis/asyncapi.yaml.
+      required: [specversion, id, source, type, subject, time, datacontenttype, dataschema, data]
+      properties:
+        specversion:
+          type: string
+          enum: ["1.0"]
+        id:
+          type: string
+          minLength: 1
+          description: CloudEvents id; the consumer's claim (dedupe) key.
+        source:
+          type: string
+          enum: ["/warehouse/workforce-scheduling"]
+        type:
+          type: string
+          const: "com.warehouse.wms.workforce-scheduling.workrulepolicy.WorkRulePolicyChanged"
+        subject:
+          type: string
+          minLength: 1
+          description: The site code (also the Kafka key).
+        time:
+          type: string
+          format: date-time
+        datacontenttype:
+          type: string
+          enum: ["application/json"]
+        dataschema:
+          type: string
+          description: urn:warehouse:workforce-scheduling:events:WorkRulePolicyChanged:v1
+        data:
+          type: object
+          required: [site, max_shift_minutes, min_rest_minutes, max_weekly_minutes, max_consecutive_days, publish_notice_days, version, occurred_at]
+          properties:
+            site:
+              type: string
+              minLength: 1
+              maxLength: 64
+              description: The site code (1 to 64 bytes); equal to the subject. Compared byte for byte.
+            max_shift_minutes:
+              type: integer
+              minimum: 60
+              maximum: 960
+              description: The longest shift the site accepts, in minutes. Kept; it is the per-shift hours cap of the site (minutes / 60 hours). A value outside 60..960, the producer's documented range, is dead-lettered.
+            min_rest_minutes:
+              type: integer
+              minimum: 0
+              maximum: 2880
+              description: Not kept by this service.
+            max_weekly_minutes:
+              type: integer
+              minimum: 60
+              maximum: 10080
+              description: Not kept by this service.
+            max_consecutive_days:
+              type: integer
+              minimum: 1
+              maximum: 31
+              description: Not kept by this service.
+            publish_notice_days:
+              type: integer
+              minimum: 0
+              maximum: 60
+              description: Not kept by this service.
+            version:
+              type: integer
+              minimum: 1
+              description: The version of the policy after the command; the copy applies it only when greater than the one held for the site.
             occurred_at:
               type: string
               format: date-time

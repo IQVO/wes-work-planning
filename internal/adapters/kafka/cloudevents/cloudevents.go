@@ -89,10 +89,11 @@ const (
 	// TypeReplenishmentRequested and TypeReplenishmentCancelled are
 	// pick-face-replenishment's request events
 	// (warehouse.pick-face-replenishment.events): a request is planned as
-	// REPLENISH work and a cancellation withdraws it while it is still
-	// Pending (ADR-0042). ReplenishmentCompleted is ignored.
-	TypeReplenishmentRequested = "com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentRequested"
-	TypeReplenishmentCancelled = "com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentCancelled"
+	// REPLENISH work, a cancellation withdraws it and a priority raise
+	// (ADR-0061) moves it forward while it is still Pending (ADR-0042). ReplenishmentCompleted is ignored.
+	TypeReplenishmentRequested      = "com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentRequested"
+	TypeReplenishmentCancelled      = "com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentCancelled"
+	TypeReplenishmentPriorityRaised = "com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentPriorityRaised"
 	// TypeSubsystemCapacityChanged is material-flow-control's capacity
 	// snapshot of an AMR fleet, an AS/RS or a station (ADR-0052). The other
 	// six types on its topic are skipped, never dead-lettered.

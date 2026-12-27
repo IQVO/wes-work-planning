@@ -354,7 +354,7 @@ fields (`work_kind`, `transfer_ref`). fulfillment-execution's `TaskCompleted`
 for that task completes the unit through the existing `ApplyTaskCompleted`,
 which admits the moves waiting on it.
 
-### `warehouse.pick-face-replenishment.events` — `ReplenishmentRequested` / `ReplenishmentCancelled`
+### `warehouse.pick-face-replenishment.events` — `ReplenishmentRequested` / `ReplenishmentCancelled` / `ReplenishmentPriorityRaised`
 
 ```json
 {
@@ -381,6 +381,9 @@ request id, is a no-op. CPT = `requested_at` + `REPLENISHMENT_CPT_HORIZON` (8h)
 for `NORMAL`, + `REPLENISHMENT_URGENT_CPT_HORIZON` (1h) for `URGENT`, so urgent
 requests sit in the front band. `ReplenishmentCancelled` cancels the unit only
 while it is still `Pending`; released work runs to completion.
+`ReplenishmentPriorityRaised` ([ADR-0061](../adr/0061-replenishment-priority-raised.md))
+makes a still-`Pending` unit `URGENT` and moves its CPT to the event `time` +
+`REPLENISHMENT_URGENT_CPT_HORIZON`, unless it is already earlier.
 `ReplenishmentCompleted` and every unknown type are ignored. Poison goes to
 `warehouse.pick-face-replenishment.events.dlq`; a message only shutdown
 interrupted is never dead-lettered.

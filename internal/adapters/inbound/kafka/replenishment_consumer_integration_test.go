@@ -114,7 +114,8 @@ func (e replEnv) startStack(t *testing.T, name string) replStack {
 	s.releaseNext = usecases.NewReleaseNextWork(pools, s.workUnits, publisher, clock).WithUnitOfWork(uow)
 
 	logger := slog.New(slog.NewTextHandler(s.logs, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	consumer := inboundkafka.NewReplenishmentConsumerForTopic(e.brokers, s.group, s.topic, requested, cancelled, logger)
+	consumer := inboundkafka.NewReplenishmentConsumerForTopic(e.brokers, s.group, s.topic, requested, cancelled, logger).
+		WithPriorityRaised(usecases.NewApplyReplenishmentPriorityRaised(s.workUnits, pools, processed).WithUnitOfWork(uow))
 	runCtx, cancel := context.WithCancel(e.ctx)
 	done := make(chan struct{})
 	go func() { defer close(done); _ = consumer.Run(runCtx) }()
@@ -258,6 +259,9 @@ func TestReplenishmentConsumer_Integration(t *testing.T) {
 	t.Run("a stream of valid, duplicate, legacy, unknown and poison messages", func(t *testing.T) {
 		replEndToEnd(t, env)
 	})
+	t.Run("a priority raise is persisted on the unit and its pool entry", func(t *testing.T) {
+		replPriorityRaised(t, env)
+	})
 	t.Run("the claim, the unit and the outbox roll back together", func(t *testing.T) {
 		replAtomicity(t, env)
 	})
@@ -379,6 +383,38 @@ func assertReplenishmentObject(t *testing.T, got replWorkReleased) {
 	}
 	if r.FromBin != "WH1-RSV-A07-03-02-B" || r.ToBin != "WH1-FWD-A01-01-01-A" {
 		t.Fatalf("replenishment bins = %+v", r)
+	}
+}
+
+// replPriorityRaised raises a planned NORMAL request (ADR-0061): the unit and
+// its pool entry both move to the event time plus the urgent horizon.
+func replPriorityRaised(t *testing.T, env replEnv) {
+	s := env.startStack(t, "raise")
+	suffix := time.Now().UnixNano()
+	requestId, evRaise := fmt.Sprintf("repl-itest-p-%d", suffix), fmt.Sprintf("evt-p-%d", suffix)
+	unitId := workunit.ReplenishmentWorkUnitId(requestId)
+	raised := mustCloudEventJSON(t, evRaise, cloudevents.TypeReplenishmentPriorityRaised, "pick-face-replenishment", map[string]any{
+		"request_id": requestId, "site_id": "WH1", "sku": "SKU-1", "priority": "URGENT",
+	})
+
+	s.send(t, env, requestId, true, replRequestedEvent(t, fmt.Sprintf("evt-pr-%d", suffix), requestId, "NORMAL", 24, "WH1-RSV-A07-03-02-B", "WH1-FWD-A01-01-01-A"), raised)
+	s.assertCommitted(t, env, 2)
+
+	unit, err := s.workUnits.FindById(env.ctx, unitId)
+	if err != nil {
+		t.Fatalf("FindById: %v", err)
+	}
+	if move, _ := unit.Replenishment(); move.Priority != workunit.ReplenishmentPriorityUrgent {
+		t.Fatalf("priority = %s, want URGENT", move.Priority)
+	}
+	if got := unit.CPT().Time(); got.After(time.Now().Add(2 * time.Hour)) {
+		t.Fatalf("cpt = %s, want about one hour out", got)
+	}
+	if n := replCount(t, env, `SELECT count(*) FROM work_pool_entries e JOIN work_units u ON u.id = e.work_unit_id WHERE u.id = $1 AND e.cpt = u.cpt AND e.state = 'pending'`, unitId); n != 1 {
+		t.Fatalf("pool entry does not carry the raised cpt (%d rows)", n)
+	}
+	if !processedRowExists(t, env.pool, evRaise) {
+		t.Fatal("the raise must be marked processed")
 	}
 }
 

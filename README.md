@@ -591,11 +591,13 @@ Events are always written to the transactional outbox and relayed here;
   plan out of the pool until that move completes
   ([ADR-0040](./docs/docs/adr/0040-slot-plan-relocation-work.md)).
 - Topic `warehouse.pick-face-replenishment.events`, event types
-  `ReplenishmentRequested` and `ReplenishmentCancelled` (`ReplenishmentCompleted`
-  is ignored). `ApplyReplenishmentRequested` plans one `REPLENISH` work unit per
+  `ReplenishmentRequested`, `ReplenishmentCancelled` and
+  `ReplenishmentPriorityRaised` (`ReplenishmentCompleted` is ignored). `ApplyReplenishmentRequested` plans one `REPLENISH` work unit per
   request on path `REPLENISH` (id `replenish-<request_id>`);
   `ApplyReplenishmentCancelled` cancels it while it is still Pending
-  ([ADR-0042](./docs/docs/adr/0042-pick-face-replenishment-work.md)).
+  ([ADR-0042](./docs/docs/adr/0042-pick-face-replenishment-work.md));
+  `ApplyReplenishmentPriorityRaised` moves a still-Pending unit forward
+  ([ADR-0061](./docs/docs/adr/0061-replenishment-priority-raised.md)).
 - Topic `warehouse.product-master.events`, event types `ProductClassified` and
   `ProductPackLevelDeclared` / `ProductPackLevelRetired` /
   `ProductPackLevelMeasured`. They create no work: `ObserveProductClassification`

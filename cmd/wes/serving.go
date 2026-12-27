@@ -324,7 +324,9 @@ func (s *serving) newInboundConsumer(groupID string) *inboundkafka.Consumer {
 	applySlotPlanApproved := usecases.NewApplySlotPlanApproved(s.repos.workUnits, s.repos.relocations, s.repos.pools, s.repos.slotPlans,
 		s.repos.processedEvts, s.catalogue, s.publisher, s.clock).WithUnitOfWork(s.repos.uow).WithCPTHorizon(relocationCPTHorizon())
 	return inboundkafka.NewConsumer(brokerList(s.kafkaBrokers), groupID, observeLabor, observeInventory, applyTaskCompleted, applyOrderAllocated, applyWorkDemandReleased, s.catalogue, s.logger).
-		WithSlotPlans(applySlotPlanApproved)
+		WithSlotPlans(applySlotPlanApproved).
+		// ADR-0062: PickShortReported frees the shorted unit's WIP slot.
+		WithPickShort(usecases.NewApplyPickShortReported(s.repos.workUnits, s.recordCompletion, s.repos.processedEvts).WithUnitOfWork(s.repos.uow))
 }
 
 // gracefulShutdown drains the process (ADR-0023 §graceful shutdown):

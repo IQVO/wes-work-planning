@@ -12,8 +12,11 @@ package kafka
 // drifts from IQVO/workforce-management@develop).
 //
 // Pin provenance: the copy equals IQVO/workforce-management develop's
-// apis/asyncapi.yaml (last changed 276410f), refreshed verbatim. At that
-// state no ShiftPlanCommitted example or schema carries the optional
+// apis/asyncapi.yaml, refreshed verbatim. Its channel documents
+// ShiftPlanCommitted (read here) and four messages that are DELIBERATELY
+// IGNORED, named with their examples in
+// consumer_contract_workforce_ignored_test.go. At this state no
+// ShiftPlanCommitted example or schema carries the optional
 // scheduled_shift_id; the tests in
 // consumer_contract_workforce_scheduled_shift_test.go check it is
 // well-formed the day the producer documents it (and say so in -v output

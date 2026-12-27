@@ -16,9 +16,15 @@ package kafka
 // declares no payload-schema type consts — the examples' own `type`
 // attributes are the documented type list, which documentedTypes reads).
 //
+// Pin provenance: a byte copy of product-master's apis/asyncapi.yaml at
+// info.version 1.3.0 (IQVO/product-master@develop), which adds
+// ProductShelfLifeDeclared. None of the four messages read here changed.
+//
 // Documented WITHOUT routing here: ProductRegistered,
-// ProductDescriptionChanged, ProductDimensionsDeclared, ProductMeasured
-// — E1-only (no consumer in this repo routes on them).
+// ProductDescriptionChanged, ProductDimensionsDeclared, ProductMeasured,
+// ProductStackingDeclared, ProductShelfLifeDeclared — named as
+// deliberately ignored, with their examples run through both consumers,
+// in consumer_contract_productmaster_ignored_test.go.
 
 import (
 	"context"

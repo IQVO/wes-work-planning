@@ -13,6 +13,14 @@ package kafka
 // contracts/pinned.json): a self-pin, so the projector's decode
 // contract and the publisher's spec cannot drift apart silently.
 //
+// Pin provenance: a verbatim copy of this repo's apis/asyncapi.yaml at
+// develop, which now also mirrors fulfillment-execution's PickShortReported
+// on the fulfillment channel and documents the consumed CountTaskRaised and
+// CountTaskCompleted on the inventory channel. Neither channel is the
+// analytics channel: no message of the analytics channel changed, and the
+// projector deliberately ignores both channels (it reads only
+// warehouse.wes.analytics).
+//
 // Golden fixtures come from that spec's OWN examples.
 //
 // Types documented on the analytics channel WITHOUT examples (E1-only,

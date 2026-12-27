@@ -102,3 +102,46 @@ W0.3 and is not needed here).
   consumer entry.
 - Open: a per-unit link (from `from_bin` or the container id, W0.3) can replace the pool
   binding later; a time-based expiry of a silent MFC.
+
+## Amendment: a blank binding `id` is refused by the domain, documented, and allowed by the contract test
+
+The domain rule was always that a binding names a subsystem: `automation.NewBinding`
+refuses an id that is empty **after trimming white space** (Go's `unicode.IsSpace`). The
+OpenAPI schema says only `minLength: 1`, so a body whose `id` is a lone U+000B is
+schema-valid and answers `400 invalid-automation-binding`. The Schemathesis `contract`
+job found it by chance (it is seed-random, which is why `develop` was green most runs;
+seed `11457461640966144215555447686953901978` reproduces it on a tree without this
+amendment).
+
+**Decision.** The domain stays authoritative and the invariant is not loosened (a blank id
+can never match an MFC `subsystem_id` row). The spec is made honest without a request
+schema change:
+
+1. The description of `AutomationBinding.id` states the rule (at least one non-white-space
+   character; the service trims, then refuses a blank one with
+   `400 invalid-automation-binding`), and the 400 of `configurePool` names the case. A
+   description is not a breaking change.
+2. The contract test allows it explicitly: `schemathesis.toml` lets `configurePool`
+   positive data answer 400, and a Schemathesis check (`scripts/contract_hooks.py`,
+   logic in `scripts/contract_allowance.py`) narrows that to the documented problem type,
+   so a 400 of any other type, or one that is not `application/problem+json`, still
+   fails. A 5xx is still failed by `not_a_server_error`. Unknown keys inside a binding
+   were never part of the mismatch (the service and the schema both ignore them).
+3. Tests pin the behaviour the allowance relies on: every code point alone is refused
+   exactly when it is white space, any id with a non-white-space character is kept as
+   sent, the body of the failing run (byte for byte) and two more of its shape answer
+   `400 invalid-automation-binding`; a stdlib test pins the allowance and the config.
+
+**Why not a `pattern`.** (a) "Not blank after trimming" is not portable: ECMA-262, Python
+`re` (which Schemathesis uses) and Go disagree on U+0085, U+FEFF and U+001C..U+001F, so a
+bare `\S` refuses ids the service keeps or accepts ones it refuses, and a spelled-out
+class is a second copy of the domain rule. (b) The fleet `spec-breaking` gate classifies
+`request-property-pattern-added` as ERR (oasdiff v1.38.0), its severity overrides live in
+the workflow and not in the repo, and there is no per-repo waiver; the change would never
+merge green. Nothing pins `apis/openapi.yaml` today, but the gate does not ask.
+
+**Follow-up (not this repo's decision).** Ask the owner of warehouse-harness-template
+whether a request-schema tightening that changes no wire behaviour (the service already
+refuses every body the new constraint would forbid) deserves a documented classification
+in `docs/spec-breaking-kit.md`. Until then the answer is: description plus an explicit,
+narrow contract allowance.

@@ -22,3 +22,23 @@ include-operation-id = "enqueueWorkUnit"
 
 [operations.checks.positive_data_acceptance]
 expected-statuses = ["2xx", "400", "401", "403", "404", "409", "422", "429", "5xx"]
+
+# configurePool: a body the schema ACCEPTS can still answer 400
+# invalid-automation-binding, namely an `automationBindings[].id` that is only
+# white space (the domain trims, then refuses a blank id, ADR-0052; the failing
+# contract run sent a lone U+000B). The schema cannot say "not blank after
+# trimming" portably: ECMA-262, Python re and Go disagree on U+0085, U+FEFF and
+# U+001C..U+001F, and a request `pattern` is an oasdiff ERR for the fleet's
+# spec gate, which has no per-repo waiver. So the domain stays the authority,
+# the operation documents the rule, and this entry accepts a 400 for positive
+# data. It accepts it ONLY as the documented refusal: scripts/contract_hooks.py
+# runs the `documented_validation_refusal` check (scripts/contract_allowance.py,
+# tested by scripts/harness/test_contract_allowance.py), which fails a 400 of
+# any other problem type or one that is not application/problem+json. The other
+# statuses are Schemathesis' defaults (2xx, 401, 403, 404, 409, 429, 5xx; a 5xx
+# is still failed by not_a_server_error).
+[[operations]]
+include-operation-id = "configurePool"
+
+[operations.checks.positive_data_acceptance]
+expected-statuses = ["2xx", "400", "401", "403", "404", "409", "429", "5xx"]

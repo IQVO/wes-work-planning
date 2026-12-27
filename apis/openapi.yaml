@@ -252,7 +252,8 @@ paths:
             or the body is malformed / fails validation (including a missing
             `cpt`) / names an unknown `pathId` (`unknown-path-id`), or fails
             the `lineNo` (`invalid-line-no`) or pack-aware checks
-            (`unknown-pick-unit`, `invalid-pick-plan`, `invalid-case-break`).
+            (`unknown-pick-unit`, `invalid-pick-plan`, `invalid-case-break`,
+            the latter also for a blank `looseBin` or `pickTaskId`).
           content:
             application/problem+json:
               schema:
@@ -439,10 +440,11 @@ paths:
             Malformed body, a missing `wipLimit`, a `wipLimit` that is not a
             positive integer (`invalid-wip-limit`), a `mode` other than
             `ReleaseFed`/`FlowFed` (`unknown-feed-mode`), an
-            `automationBindings` entry with an unknown `kind`, an empty `id`
-            or more than 8 entries (`invalid-automation-binding`), or a `pathId`
-            outside the deployment's declared process-path families
-            (`unknown-path-id`).
+            `automationBindings` entry with an unknown `kind`, an empty or
+            white-space-only `id` (a body the schema accepts: it cannot state
+            "not blank after trimming" portably) or more than 8 entries
+            (`invalid-automation-binding`), or a `pathId` outside the
+            deployment's declared process-path families (`unknown-path-id`).
           content:
             application/problem+json:
               schema:
@@ -580,7 +582,14 @@ paths:
                   plannedHours: 8
                   observedAt: "2026-08-21T09:00:00Z"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: >
+            The `Idempotency-Key` header is missing (`idempotency-key-required`)
+            or malformed (`idempotency-key-invalid`), or the `pathId` is
+            invalid (`invalid-path-id`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -922,9 +931,16 @@ components:
       required: true
       description: >
         Caller-supplied key that makes a retried POST safe (ADR-0022, ADR-0047).
-        1-128 printable ASCII characters; **clients must always send one**
-        (missing: `400 idempotency-key-required`; malformed:
-        `400 idempotency-key-invalid`). Generate a fresh UUID per logical
+        1 to 128 printable ASCII characters (0x21-0x7E, spaces allowed inside,
+        not at the ends: HTTP strips them from a header value);
+        **clients must always send one** (missing or empty:
+        `400 idempotency-key-required`; anything else, such as a tab, a
+        non-ASCII character or more than 128 characters:
+        `400 idempotency-key-invalid`; control characters never reach the
+        handler, the HTTP server answers a bare 400 first). Not a `pattern`:
+        a request-parameter pattern is a breaking change for the spec gate on
+        four operations, and the handler is the authority (ADR-0022,
+        ADR-0047). Generate a fresh UUID per logical
         submit and reuse it only to retry that same request. The key is global:
         reusing it with a different method, path or body is
         `409 idempotency-key-reused`. A replayed answer carries
@@ -1070,12 +1086,18 @@ components:
         looseBin:
           type: string
           minLength: 1
-          description: The bin the loose eaches go to.
+          description: >
+            The bin the loose eaches go to. Must hold at least one
+            non-white-space character: the service trims the value, then
+            refuses a blank one with `400 invalid-case-break` (ADR-0045).
           example: LOOSE-A1
         pickTaskId:
           type: string
           minLength: 1
-          description: The pick task the break serves.
+          description: >
+            The pick task the break serves. Must hold at least one
+            non-white-space character: the service trims the value, then
+            refuses a blank one with `400 invalid-case-break` (ADR-0045).
           example: task-482910
       required: [lpn, looseBin, pickTaskId]
 
@@ -1424,7 +1446,13 @@ components:
         id:
           type: string
           minLength: 1
-          description: material-flow-control's `subsystem_id`.
+          description: >
+            material-flow-control's `subsystem_id`. Must hold at least one
+            non-white-space character: the service trims the id, then refuses
+            a blank one with `400 invalid-automation-binding`. (Not a
+            `pattern`: "not blank after trimming" is not portable between
+            ECMA-262, Python and Go, so the domain is the authority; see
+            ADR-0052.)
           example: ASRS1
       required: [kind, id]
 

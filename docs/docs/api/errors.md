@@ -59,15 +59,15 @@ All type URIs are prefixed
 | `work-pool-entry-not-found` | Work unit not found in this pool | releasing an unknown entry |
 | `invalid-wip-limit` | Invalid WIP limit | `PUT /paths/{pathId}/pool` with a `wipLimit` ≤ 0 ([ADR-0034](../adr/0034-configure-pool-command.md)) |
 | `unknown-feed-mode` | Unknown work pool feed mode | `PUT /paths/{pathId}/pool` with a `mode` other than `ReleaseFed`/`FlowFed` |
-| `invalid-automation-binding` | Invalid automation binding | `PUT /paths/{pathId}/pool` with an `automationBindings` entry whose `kind` is not `AMR_FLEET`/`ASRS`/`STATION`, an empty `id`, or more than 8 entries ([ADR-0052](../adr/0052-release-against-automation-capacity.md)) |
+| `invalid-automation-binding` | Invalid automation binding | `PUT /paths/{pathId}/pool` with an `automationBindings` entry whose `kind` is not `AMR_FLEET`/`ASRS`/`STATION`, an empty or white-space-only `id`, or more than 8 entries ([ADR-0052](../adr/0052-release-against-automation-capacity.md)) |
 | `idempotency-key-required` | Idempotency-Key header is required | any `POST` without an `Idempotency-Key` header ([ADR-0022](../adr/0022-idempotency-key-middleware.md), [ADR-0047](../adr/0047-fleet-rest-api-guideline.md)) |
-| `idempotency-key-invalid` | Idempotency-Key header is invalid | an `Idempotency-Key` that is not 1-128 printable ASCII characters |
+| `idempotency-key-invalid` | Idempotency-Key header is invalid | an `Idempotency-Key` that is not 1 to 128 printable ASCII characters (0x21-0x7E, spaces allowed inside, not at the ends) |
 | `invalid-limit` | Invalid limit | `GET /work-units` with a `limit` outside 1-500, empty or repeated |
 | `invalid-cursor` | Invalid cursor | `GET /work-units` with a `cursor` that does not decode, or a repeated `cursor` |
 | `unknown-query-parameter` | Unknown query parameter | `GET /work-units` with a query parameter it does not declare (e.g. the retired `after`, `offset`, `nextToken`) |
 | `unknown-pick-unit` | Unknown pick unit | `POST /paths/{pathId}/work-units` with a `pickUnit` other than `EACH`/`CASE` ([ADR-0045](../adr/0045-pack-aware-work-units.md)) |
 | `invalid-pick-plan` | Invalid pick plan | `POST /paths/{pathId}/work-units` with an incomplete or inconsistent pick: `pickUnit` or `fromBin` without a `quantity`, no `sku`, a `quantity` below 1, both a pick and a case break, or a pick on a path other than the pick path |
-| `invalid-case-break` | Invalid case break | `POST /paths/{pathId}/work-units` with an incomplete `caseBreak`, a `caseBreak` combined with `quantity`/`pickUnit`/`fromBin`, or a case break on a path other than the case-break path |
+| `invalid-case-break` | Invalid case break | `POST /paths/{pathId}/work-units` with an incomplete `caseBreak` (a blank `looseBin` or `pickTaskId` included), a `caseBreak` combined with `quantity`/`pickUnit`/`fromBin`, or a case break on a path other than the case-break path |
 | `invalid-pick-quantity` | Invalid pick quantity | the pick-load estimate (`pickload.Estimate`) asked for fewer than 1 each; `POST /paths/{pathId}/work-units` rejects such a quantity first, as `invalid-pick-plan` |
 
 ### 410 Gone — retired

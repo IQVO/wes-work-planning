@@ -81,27 +81,7 @@ func (c *AutomationCapacityConsumer) Close() error {
 // Run consumes until ctx is cancelled (returning nil) or the reader or the
 // dead-letter topic fails.
 func (c *AutomationCapacityConsumer) Run(ctx context.Context) error {
-	for {
-		msg, err := c.reader.FetchMessage(ctx)
-		if err != nil {
-			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
-				return nil
-			}
-			return fmt.Errorf("automation capacity consumer: fetch: %w", err)
-		}
-		if err := c.settle(ctx, msg); err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return err
-		}
-		if err := c.reader.CommitMessages(ctx, msg); err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return fmt.Errorf("automation capacity consumer: commit: %w", err)
-		}
-	}
+	return runSettleLoop(ctx, c.reader, c.logger, c.topic, "automation capacity consumer", c.settle)
 }
 
 func (c *AutomationCapacityConsumer) settle(ctx context.Context, msg kafkago.Message) error {

@@ -89,28 +89,7 @@ func (c *CountConsumer) Close() error {
 // Run consumes until ctx is cancelled (returning nil) or the reader or the
 // dead-letter topic fails.
 func (c *CountConsumer) Run(ctx context.Context) error {
-	for {
-		msg, err := c.reader.FetchMessage(ctx)
-		if err != nil {
-			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
-				return nil
-			}
-			return fmt.Errorf("count consumer: fetch: %w", err)
-		}
-		if err := c.settle(ctx, msg); err != nil {
-			if ctx.Err() != nil {
-				// Nothing was committed: the message is redelivered.
-				return nil
-			}
-			return err
-		}
-		if err := c.reader.CommitMessages(ctx, msg); err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return fmt.Errorf("count consumer: commit: %w", err)
-		}
-	}
+	return runSettleLoop(ctx, c.reader, c.logger, c.topic, "count consumer", c.settle)
 }
 
 // settle handles msg and dead-letters it when handling failed for good. A

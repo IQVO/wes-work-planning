@@ -129,30 +129,7 @@ func (c *ReplenishmentConsumer) Close() error {
 // Run consumes until ctx is cancelled (returning nil) or the reader or the
 // dead-letter topic fails.
 func (c *ReplenishmentConsumer) Run(ctx context.Context) error {
-	for {
-		msg, err := c.reader.FetchMessage(ctx)
-		if err != nil {
-			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
-				return nil
-			}
-			return fmt.Errorf("replenishment consumer: fetch: %w", err)
-		}
-		if err := c.settle(ctx, msg); err != nil {
-			if ctx.Err() != nil {
-				// Shutdown landed mid-handle: nothing was committed, so the
-				// message is redelivered on the next start and the use
-				// case's processed-event claim absorbs the replay.
-				return nil
-			}
-			return err
-		}
-		if err := c.reader.CommitMessages(ctx, msg); err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return fmt.Errorf("replenishment consumer: commit: %w", err)
-		}
-	}
+	return runSettleLoop(ctx, c.reader, c.logger, c.topic, "replenishment consumer", c.settle)
 }
 
 // settle handles msg and, when handling failed for good, dead-letters it. It

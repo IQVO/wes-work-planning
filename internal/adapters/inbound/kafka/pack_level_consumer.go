@@ -200,27 +200,7 @@ func (c *PackLevelConsumer) Close() error {
 // Run consumes until ctx is cancelled (returning nil) or the reader or the
 // dead-letter topic fails.
 func (c *PackLevelConsumer) Run(ctx context.Context) error {
-	for {
-		msg, err := c.reader.FetchMessage(ctx)
-		if err != nil {
-			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
-				return nil
-			}
-			return fmt.Errorf("pack level consumer: fetch: %w", err)
-		}
-		if err := c.settle(ctx, msg); err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return err
-		}
-		if err := c.reader.CommitMessages(ctx, msg); err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return fmt.Errorf("pack level consumer: commit: %w", err)
-		}
-	}
+	return runSettleLoop(ctx, c.reader, c.logger, c.topic, "pack level consumer", c.settle)
 }
 
 // settle handles msg; poison is dead-lettered. It returns nil when msg may be

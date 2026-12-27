@@ -95,6 +95,7 @@ no scheduler).
 | [0059](./0059-fleet-observability-standard-v2.md) | Fleet observability standard v2: one HTTP chain with probes excluded, pool statistics, producer and consumer spans on every Kafka path, bounded MCP/A2A spans, decode errors that never quote the payload | Accepted |
 | [0060](./0060-publish-path-backlog-by-cutoff.md) | Publish the path backlog by cutoff: a versioned `PathBacklogObserved` snapshot per (site, path) through the outbox, off by default | Accepted |
 | [0061](./0061-replenishment-priority-raised.md) | Consume `ReplenishmentPriorityRaised`: a still-pending REPLENISH unit becomes URGENT and its CPT moves forward, never later | Accepted |
+| [0062](./0062-short-pick-frees-the-wip-slot.md) | A reported short pick ends the order line's work unit in `Shorted` and frees its WIP slot | Accepted |
 
 ## The template
 

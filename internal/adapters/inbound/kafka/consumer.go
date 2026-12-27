@@ -78,6 +78,7 @@ type Consumer struct {
 	observeLabor            *usecases.ObserveLaborPlan
 	observeInventory        *usecases.ObserveInventoryChange
 	applyTaskCompleted      *usecases.ApplyTaskCompleted
+	applyPickShort          *usecases.ApplyPickShortReported
 	applyOrderAllocated     *usecases.ApplyOrderAllocated
 	applyWorkDemandReleased *usecases.ApplyWorkDemandReleased
 	applySlotPlanApproved   *usecases.ApplySlotPlanApproved
@@ -87,6 +88,13 @@ type Consumer struct {
 
 func NewConsumer(brokers []string, groupID string, observeLabor *usecases.ObserveLaborPlan, observeInventory *usecases.ObserveInventoryChange, applyTaskCompleted *usecases.ApplyTaskCompleted, applyOrderAllocated *usecases.ApplyOrderAllocated, applyWorkDemandReleased *usecases.ApplyWorkDemandReleased, catalogue ports.PathCatalogue, logger *slog.Logger) *Consumer {
 	return newConsumer(brokers, groupID, cloudevents.TopicFulfillmentEvents, observeLabor, observeInventory, applyTaskCompleted, applyOrderAllocated, applyWorkDemandReleased, catalogue, logger)
+}
+
+// WithPickShort enables PickShortReported from the fulfillment topic
+// (ADR-0062).
+func (c *Consumer) WithPickShort(uc *usecases.ApplyPickShortReported) *Consumer {
+	c.applyPickShort = uc
+	return c
 }
 
 // NewConsumerForFulfillmentTopic is NewConsumer with the

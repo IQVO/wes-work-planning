@@ -31,6 +31,7 @@ type Snapshot struct {
 	ReleasedAt  *time.Time
 	CompletedAt *time.Time
 	CancelledAt *time.Time
+	ShortedAt   *time.Time
 }
 
 // Rehydrate rebuilds an aggregate from its persisted snapshot. It trusts
@@ -55,6 +56,7 @@ func Rehydrate(s Snapshot) *WorkUnit {
 		releasedAt:  s.ReleasedAt,
 		completedAt: s.CompletedAt,
 		cancelledAt: s.CancelledAt,
+		shortedAt:   s.ShortedAt,
 	}
 	if s.Relocation != nil {
 		move := *s.Relocation

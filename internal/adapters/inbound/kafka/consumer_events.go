@@ -55,6 +55,15 @@ type taskCompletedData struct {
 	TaskType   string `json:"task_type,omitempty"`
 }
 
+// pickShortReportedData is the part of fulfillment-execution's
+// PickShortReported payload this context reads. It names no work unit;
+// order_ref and line_no identify it (ADR-0062).
+type pickShortReportedData struct {
+	TaskId   string `json:"task_id"`
+	OrderRef string `json:"order_ref,omitempty"`
+	LineNo   int    `json:"line_no,omitempty"`
+}
+
 // orderAllocatedData is order-management's OrderAllocated /
 // OrderPartiallyAllocated payload — both event types share this identical
 // shape, since both mean "these lines are ready to enqueue". SiteId is the

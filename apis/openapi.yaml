@@ -1240,8 +1240,10 @@ components:
         complete twice or before release. Cancelled (ADR-0040) is terminal
         and reached only from Pending: a RELOCATE unit of a slot plan that
         a newer approved plan for the same site superseded before it was
-        released.
-      enum: [Pending, Released, Completed, Cancelled]
+        released. Shorted (ADR-0062) is terminal and reached only from
+        Released: the floor reported the pick short, the WIP slot is free and
+        the unit is never completed.
+      enum: [Pending, Released, Completed, Cancelled, Shorted]
       example: Pending
 
     WorkUnitResponse:
@@ -1307,6 +1309,13 @@ components:
             When this work unit was cancelled (Pending → Cancelled, ADR-0040).
             Omitted unless the state is Cancelled.
           example: "2026-10-15T09:00:00Z"
+        shortedAt:
+          type: string
+          format: date-time
+          description: >-
+            When this work unit was shorted (Released → Shorted, ADR-0062).
+            Omitted unless the state is Shorted.
+          example: "2026-12-26T09:00:00Z"
         relocation:
           $ref: "#/components/schemas/RelocationMove"
         workKind:

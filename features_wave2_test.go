@@ -36,6 +36,7 @@ import (
 // consumers call) and the readiness gate the /readyz probe reflects.
 type inboundExtras struct {
 	taskCompleted  *usecases.ApplyTaskCompleted
+	pickShort      *usecases.ApplyPickShortReported
 	orderAllocated *usecases.ApplyOrderAllocated
 	workDemand     *usecases.ApplyWorkDemandReleased
 	// slotPlan is ADR-0040's SlotPlanApproved use case.
@@ -117,6 +118,7 @@ func wireInboundExtras(
 			return usecases.NewApplySlotPlanApproved(workUnits, relocations, pools, slotPlans, processed, c, publisher, clock)
 		},
 		taskCompleted:  usecases.NewApplyTaskCompleted(usecases.NewRecordCompletion(workUnits, pools, publisher, clock).WithRelocationWork(relocations), processed),
+		pickShort:      usecases.NewApplyPickShortReported(workUnits, usecases.NewRecordCompletion(workUnits, pools, publisher, clock), processed),
 		orderAllocated: usecases.NewApplyOrderAllocated(enqueue, processed, catalogue),
 		workDemand:     usecases.NewApplyWorkDemandReleased(enqueue, processed, catalogue),
 		slotPlan:       usecases.NewApplySlotPlanApproved(workUnits, relocations, pools, slotPlans, processed, catalogue, publisher, clock),
@@ -400,6 +402,16 @@ func (s *wave2) publishTaskCompleted(eventId, workUnitId string) error {
 	return nil
 }
 
+func (s *wave2) publishPickShort(eventId, orderRef string, lineNo int) error {
+	_, err := s.w.h.inbound.pickShort.Execute(context.Background(), usecases.ApplyPickShortReportedRequest{
+		EventId:    eventId,
+		OrderRef:   orderRef,
+		LineNo:     lineNo,
+		OccurredAt: fixedNow,
+	})
+	return err
+}
+
 func (s *wave2) taskCompletedOutcomeIs(want usecases.TaskCompletedOutcome, label string) error {
 	if s.consumerErr != nil {
 		return fmt.Errorf("TaskCompleted failed: %w", s.consumerErr)
@@ -620,6 +632,7 @@ func registerWave2Steps(sc *godog.ScenarioContext, w *world) *wave2 {
 	sc.Step(`^the rebalance recommendation carries no labor plan$`, s.rebalanceOmitsLaborPlan)
 
 	// Kafka-consumed use cases.
+	sc.Step(`^fulfillment-execution publishes PickShortReported event "([^"]*)" for order "([^"]*)" line (\d+)$`, s.publishPickShort)
 	sc.Step(`^fulfillment-execution publishes TaskCompleted event "([^"]*)" for WorkUnit "([^"]*)"$`, s.publishTaskCompleted)
 	sc.Step(`^the TaskCompleted event is applied$`, s.taskCompletedApplied)
 	sc.Step(`^the TaskCompleted event is ignored as a redelivery$`, s.taskCompletedRedelivery)

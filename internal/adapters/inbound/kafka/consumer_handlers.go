@@ -73,7 +73,8 @@ func (c *Consumer) handleInventoryEvent(ctx context.Context, env ce.Event) error
 	return err
 }
 
-// handleFulfillmentEvent filters for TaskCompleted and feeds it into
+// handleFulfillmentEvent routes PickShortReported (ADR-0062) and feeds
+// TaskCompleted into
 // ApplyTaskCompleted, which marks the CloudEvents id processed in the same
 // atomic scope as RecordCompletion (ADR-0028). Outcomes:
 //
@@ -87,6 +88,9 @@ func (c *Consumer) handleInventoryEvent(ctx context.Context, env ce.Event) error
 //   - any other error: returned with nothing committed, so handleMessage
 //     retries it and, once retries are exhausted, dead-letters it.
 func (c *Consumer) handleFulfillmentEvent(ctx context.Context, env ce.Event) error {
+	if env.Type() == cloudevents.TypePickShortReported {
+		return c.handlePickShortReported(ctx, env)
+	}
 	if env.Type() != cloudevents.TypeTaskCompleted {
 		return nil
 	}
@@ -108,6 +112,33 @@ func (c *Consumer) handleFulfillmentEvent(ctx context.Context, env ce.Event) err
 		c.logInfo(ctx, "TaskCompleted for a work unit this context never planned; skipping",
 			"event_id", env.ID(), "work_unit_id", data.WorkUnitId,
 			"task_id", data.TaskId, "task_type", data.TaskType)
+	}
+	return nil
+}
+
+// handlePickShortReported frees the shorted work unit's WIP slot
+// (ADR-0062). An event that matches no single released unit is a logged,
+// processed skip.
+func (c *Consumer) handlePickShortReported(ctx context.Context, env ce.Event) error {
+	if c.applyPickShort == nil {
+		return nil
+	}
+	var data pickShortReportedData
+	if err := cloudevents.DataAs(env, &data); err != nil {
+		return err
+	}
+	outcome, err := c.applyPickShort.Execute(ctx, usecases.ApplyPickShortReportedRequest{
+		EventId:    env.ID(),
+		OrderRef:   data.OrderRef,
+		LineNo:     data.LineNo,
+		OccurredAt: env.Time(),
+	})
+	if err != nil {
+		return err
+	}
+	if outcome == usecases.PickShortUnmatched {
+		c.logInfo(ctx, "PickShortReported matches no single released work unit; skipping",
+			"event_id", env.ID(), "task_id", data.TaskId, "order_ref", data.OrderRef, "line_no", data.LineNo)
 	}
 	return nil
 }

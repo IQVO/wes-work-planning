@@ -20,6 +20,7 @@ func toWorkUnitResponseDTO(unit *workunit.WorkUnit) workUnitResponseDTO {
 		ReleasedAt:  unit.ReleasedAt(),
 		CompletedAt: unit.CompletedAt(),
 		CancelledAt: unit.CancelledAt(),
+		ShortedAt:   unit.ShortedAt(),
 		Relocation:  toRelocationDTO(unit),
 		WorkKind:    packAwareKind(unit),
 		Pick:        toPickDTO(unit),

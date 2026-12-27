@@ -142,7 +142,8 @@ func (uc *ReleaseNextWork) nextReleasableUnit(ctx context.Context, pool *release
 		}
 		// A Cancelled unit (ADR-0040) is finished like a Completed one: its
 		// entry must not hold a WIP slot or be handed out again.
-		finished := unit.State() == workunit.Completed || unit.State() == workunit.Cancelled
+		finished := unit.State() == workunit.Completed || unit.State() == workunit.Cancelled ||
+			unit.State() == workunit.Shorted
 		if err := pool.Reconcile(workUnitId, true, finished); err != nil {
 			return nil, err
 		}

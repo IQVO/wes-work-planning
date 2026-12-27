@@ -299,6 +299,34 @@ func WithReplenishment(move ReplenishmentMove) Option {
 	}
 }
 
+// ExpediteReplenishment raises a Pending REPLENISH unit to URGENT and moves
+// its CPT forward to cpt (ADR-0061). Priority only rises and the CPT only
+// moves earlier; changed is false when the unit already is both. A released,
+// completed or cancelled unit refuses, and so does a unit that is not a
+// replenishment.
+func (w *WorkUnit) ExpediteReplenishment(cpt shared.CPT) (changed bool, err error) {
+	if w.replenish == nil {
+		return false, ErrInvalidReplenishmentMove
+	}
+	if w.state == Cancelled {
+		return false, ErrCancelled
+	}
+	if w.state != Pending {
+		return false, ErrAlreadyReleased
+	}
+	if cpt.Before(w.cpt) {
+		w.cpt = cpt
+		changed = true
+	}
+	if w.replenish.Priority != ReplenishmentPriorityUrgent {
+		move := *w.replenish
+		move.Priority = ReplenishmentPriorityUrgent
+		w.replenish = &move
+		changed = true
+	}
+	return changed, nil
+}
+
 // Pick returns the pick plan of a CASE_PICK / EACH_PICK unit (ADR-0045); ok
 // is false for every other unit.
 func (w *WorkUnit) Pick() (plan PickPlan, ok bool) {

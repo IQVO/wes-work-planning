@@ -412,6 +412,9 @@ func TestReplenishmentOutcome_String(t *testing.T) {
 		usecases.ReplenishmentAlreadyPlanned:   "already_planned",
 		usecases.ReplenishmentUnknownRequest:   "unknown_request",
 		usecases.ReplenishmentNotCancellable:   "not_cancellable",
+		usecases.ReplenishmentExpedited:        "expedited",
+		usecases.ReplenishmentNotPending:       "not_pending",
+		usecases.ReplenishmentAlreadyUrgent:    "already_urgent",
 		usecases.ReplenishmentOutcome(99):      "unknown",
 	}
 	for outcome, name := range want {

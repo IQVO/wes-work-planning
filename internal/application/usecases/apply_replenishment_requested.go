@@ -55,6 +55,13 @@ const (
 	// longer Pending (released, completed or already cancelled): it runs to
 	// completion. Nothing was written.
 	ReplenishmentNotCancellable
+	// ReplenishmentExpedited: a Pending unit was raised to URGENT (ADR-0061).
+	ReplenishmentExpedited
+	// ReplenishmentNotPending: a priority raise for a unit that is no longer
+	// waiting in its pool. Nothing was written.
+	ReplenishmentNotPending
+	// ReplenishmentAlreadyUrgent: a priority raise that changes nothing.
+	ReplenishmentAlreadyUrgent
 )
 
 // String names the outcome for logs.
@@ -70,6 +77,12 @@ func (o ReplenishmentOutcome) String() string {
 		return "unknown_request"
 	case ReplenishmentNotCancellable:
 		return "not_cancellable"
+	case ReplenishmentExpedited:
+		return "expedited"
+	case ReplenishmentNotPending:
+		return "not_pending"
+	case ReplenishmentAlreadyUrgent:
+		return "already_urgent"
 	default:
 		return unknownReason
 	}

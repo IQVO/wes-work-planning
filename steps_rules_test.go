@@ -630,6 +630,31 @@ func (s *docRulesSteps) replenishmentCancelledBlank(eventId string) error {
 	return s.replenishmentCancelled(eventId, "  ")
 }
 
+func (s *docRulesSteps) replenishmentPriorityRaised(eventId, requestId, occurredAt string) error {
+	at, err := time.Parse(time.RFC3339, occurredAt)
+	if err != nil {
+		return err
+	}
+	s.replenishOutcome, s.consumerErr = s.w.h.inbound.replenishRaised.Execute(context.Background(),
+		usecases.ApplyReplenishmentPriorityRaisedRequest{EventId: eventId, OccurredAt: at, RequestId: requestId, Priority: "URGENT"})
+	return nil
+}
+
+// registerPriorityRaisedSteps binds the ADR-0061 steps.
+func (s *docRulesSteps) registerPriorityRaisedSteps(sc *godog.ScenarioContext) {
+	sc.Step(`^pick-face-replenishment publishes ReplenishmentPriorityRaised event "([^"]*)" for request "([^"]*)" at "([^"]*)"$`, s.replenishmentPriorityRaised)
+	for text, want := range map[string]usecases.ReplenishmentOutcome{
+		"expedites the pending unit":                          usecases.ReplenishmentExpedited,
+		"leaves a unit that is no longer pending unchanged":   usecases.ReplenishmentNotPending,
+		"is a no-op for a request this context never planned": usecases.ReplenishmentUnknownRequest,
+		"is ignored as a redelivery":                          usecases.ReplenishmentAlreadyProcessed,
+	} {
+		sc.Step(`^the ReplenishmentPriorityRaised event `+text+`$`, func() error {
+			return s.replenishOutcomeIs(want, want.String())
+		})
+	}
+}
+
 func (s *docRulesSteps) replenishOutcomeIs(want usecases.ReplenishmentOutcome, label string) error {
 	if s.consumerErr != nil {
 		return fmt.Errorf("replenishment event failed: %w (this run's outcome %s)", s.consumerErr, s.replenishOutcome)
@@ -870,6 +895,7 @@ func registerRulesSteps(sc *godog.ScenarioContext, w *world, wv2 *wave2) {
 	sc.Step(`^pick-face-replenishment publishes ReplenishmentRequested event "([^"]*)" for request "([^"]*)" of (-?\d+) units of SKU "([^"]*)" from bin "([^"]*)" to bin "([^"]*)" with priority "([^"]*)" at site "([^"]*)" requested at "([^"]*)"$`, s.replenishmentRequested)
 	sc.Step(`^pick-face-replenishment publishes ReplenishmentCancelled event "([^"]*)" for request "([^"]*)"$`, s.replenishmentCancelled)
 	sc.Step(`^pick-face-replenishment publishes ReplenishmentCancelled event "([^"]*)" with a blank request id$`, s.replenishmentCancelledBlank)
+	s.registerPriorityRaisedSteps(sc)
 	sc.Step(`^the ReplenishmentRequested event is applied$`, func() error {
 		return s.replenishOutcomeIs(usecases.ReplenishmentPlanned, "planned")
 	})

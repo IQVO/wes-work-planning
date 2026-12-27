@@ -93,7 +93,7 @@ func replenishmentCPTHorizons() (normal, urgent time.Duration) {
 }
 
 // startReplenishmentConsumer starts the ReplenishmentRequested /
-// ReplenishmentCancelled consumer and records how to stop it. A no-op only for
+// ReplenishmentCancelled / ReplenishmentPriorityRaised consumer and records how to stop it. A no-op only for
 // a zero-value wiring (a unit-test fixture): run() always enables it.
 func (s *serving) startReplenishmentConsumer() {
 	if !s.replenishment.enabled {
@@ -103,7 +103,11 @@ func (s *serving) startReplenishmentConsumer() {
 	requested := usecases.NewApplyReplenishmentRequested(s.repos.workUnits, s.repos.pools, s.repos.processedEvts, s.catalogue, s.publisher, s.clock).
 		WithUnitOfWork(s.repos.uow).WithCPTHorizons(normal, urgent)
 	cancelled := usecases.NewApplyReplenishmentCancelled(s.repos.workUnits, s.repos.pools, s.repos.processedEvts, s.clock).WithUnitOfWork(s.repos.uow)
-	consumer := inboundkafka.NewReplenishmentConsumer(brokerList(s.kafkaBrokers), s.replenishment.groupID, requested, cancelled, s.logger)
+	raised := usecases.NewApplyReplenishmentPriorityRaised(s.repos.workUnits, s.repos.pools, s.repos.processedEvts).
+		WithUrgentHorizon(min(urgent, normal)).
+		WithUnitOfWork(s.repos.uow)
+	consumer := inboundkafka.NewReplenishmentConsumer(brokerList(s.kafkaBrokers), s.replenishment.groupID, requested, cancelled, s.logger).
+		WithPriorityRaised(raised)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {

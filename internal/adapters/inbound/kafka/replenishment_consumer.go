@@ -43,6 +43,13 @@ type replenishmentCancelledData struct {
 	Reason    string `json:"reason"`
 }
 
+// replenishmentPriorityRaisedData is pick-face-replenishment's
+// ReplenishmentPriorityRaised payload; priority is always URGENT.
+type replenishmentPriorityRaisedData struct {
+	RequestId string `json:"request_id"`
+	Priority  string `json:"priority"`
+}
+
 // errBadReplenishmentPayload marks a CloudEvent of a handled type whose
 // `data` cannot be decoded: deterministic poison, never retried.
 var errBadReplenishmentPayload = errors.New("malformed replenishment event payload")
@@ -52,7 +59,8 @@ var errBadReplenishmentPayload = errors.New("malformed replenishment event paylo
 //
 //   - It dispatches on the FULL CloudEvents type: ReplenishmentRequested
 //     plans one REPLENISH work unit, ReplenishmentCancelled withdraws a
-//     Pending one; ReplenishmentCompleted and every unknown type are
+//     Pending one, ReplenishmentPriorityRaised moves a Pending one forward
+//     (ADR-0061); ReplenishmentCompleted and every unknown type are
 //     committed past untouched.
 //   - A message that is not a valid CloudEvent (bad JSON, the retired flat
 //     envelope, a missing attribute) is WARN-logged and committed past,
@@ -72,6 +80,7 @@ type ReplenishmentConsumer struct {
 	topic     string
 	requested *usecases.ApplyReplenishmentRequested
 	cancelled *usecases.ApplyReplenishmentCancelled
+	raised    *usecases.ApplyReplenishmentPriorityRaised
 	logger    *slog.Logger
 }
 
@@ -103,6 +112,13 @@ func newReplenishmentConsumer(reader messageReader, dlq dlqWriter, topic string,
 		logger = slog.New(slog.DiscardHandler)
 	}
 	return &ReplenishmentConsumer{reader: reader, dlq: dlq, topic: topic, requested: requested, cancelled: cancelled, logger: logger}
+}
+
+// WithPriorityRaised makes the consumer act on ReplenishmentPriorityRaised
+// (ADR-0061).
+func (c *ReplenishmentConsumer) WithPriorityRaised(raised *usecases.ApplyReplenishmentPriorityRaised) *ReplenishmentConsumer {
+	c.raised = raised
+	return c
 }
 
 // Close releases the reader and the dead-letter writer.
@@ -200,6 +216,9 @@ func (c *ReplenishmentConsumer) applierFor(eventType string) func(context.Contex
 	if eventType == cloudevents.TypeReplenishmentCancelled {
 		return c.applyCancelled
 	}
+	if eventType == cloudevents.TypeReplenishmentPriorityRaised && c.raised != nil {
+		return c.applyPriorityRaised
+	}
 	return nil
 }
 
@@ -271,6 +290,25 @@ func (c *ReplenishmentConsumer) applyCancelled(ctx context.Context, env ce.Event
 	}
 	c.logger.InfoContext(ctx, "ReplenishmentCancelled handled",
 		"event_id", sanitizeLog(env.ID()), "request_id", sanitizeLog(data.RequestId), "reason", sanitizeLog(data.Reason), "outcome", sanitizeLog(outcome.String()))
+	return nil
+}
+
+func (c *ReplenishmentConsumer) applyPriorityRaised(ctx context.Context, env ce.Event) error {
+	var data replenishmentPriorityRaisedData
+	if err := cloudevents.DataAs(env, &data); err != nil {
+		return fmt.Errorf("%w: %w", errBadReplenishmentPayload, err)
+	}
+	outcome, err := c.raised.Execute(ctx, usecases.ApplyReplenishmentPriorityRaisedRequest{
+		EventId:    env.ID(),
+		OccurredAt: env.Time(),
+		RequestId:  data.RequestId,
+		Priority:   data.Priority,
+	})
+	if err != nil {
+		return err
+	}
+	c.logger.InfoContext(ctx, "ReplenishmentPriorityRaised handled",
+		"event_id", sanitizeLog(env.ID()), "request_id", sanitizeLog(data.RequestId), "outcome", sanitizeLog(outcome.String()))
 	return nil
 }
 

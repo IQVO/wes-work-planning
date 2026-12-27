@@ -1,0 +1,16 @@
+{
+  "specversion": "1.0",
+  "id": "7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d",
+  "source": "/warehouse/pick-face-replenishment",
+  "type": "com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentPriorityRaised",
+  "subject": "repl-3b0e8d2a-7c41-4f6a-9d15-2a8b6c4e1f07",
+  "time": "2026-10-17T09:45:00Z",
+  "datacontenttype": "application/json",
+  "dataschema": "urn:warehouse:pick-face-replenishment:events:ReplenishmentPriorityRaised:v1",
+  "data": {
+    "request_id": "repl-3b0e8d2a-7c41-4f6a-9d15-2a8b6c4e1f07",
+    "site_id": "WH1",
+    "sku": "SKU-1",
+    "priority": "URGENT"
+  }
+}

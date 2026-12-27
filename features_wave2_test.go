@@ -58,6 +58,7 @@ type inboundExtras struct {
 	packLevel            *usecases.ObservePackLevel
 	replenishRequested   *usecases.ApplyReplenishmentRequested
 	replenishCancelled   *usecases.ApplyReplenishmentCancelled
+	replenishRaised      *usecases.ApplyReplenishmentPriorityRaised
 	replenishWith        func(ports.PathCatalogue) *usecases.ApplyReplenishmentRequested
 	enqueueWithCatalogue func(ports.PathCatalogue) *usecases.EnqueueWorkUnit
 }
@@ -128,6 +129,7 @@ func wireInboundExtras(
 		packLevel:            usecases.NewObservePackLevel(classifications, processed),
 		replenishRequested:   replenishWith(catalogue),
 		replenishCancelled:   usecases.NewApplyReplenishmentCancelled(workUnits, pools, processed, clock),
+		replenishRaised:      usecases.NewApplyReplenishmentPriorityRaised(workUnits, pools, processed),
 		replenishWith:        replenishWith,
 		enqueueWithCatalogue: enqueueWithCatalogue,
 	}

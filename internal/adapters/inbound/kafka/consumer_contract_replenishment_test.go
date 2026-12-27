@@ -5,8 +5,9 @@ package kafka
 // replenishment's topic warehouse.pick-face-replenishment.events
 // (cloudevents.TopicPickFaceReplenishmentEvents wired into
 // kafka.ReaderConfig by NewReplenishmentConsumer) and acts only on
-// ReplenishmentRequested (plan REPLENISH work) and
-// ReplenishmentCancelled (withdraw it while Pending, ADR-0042). The
+// ReplenishmentRequested (plan REPLENISH work),
+// ReplenishmentCancelled (withdraw it while Pending, ADR-0042) and
+// ReplenishmentPriorityRaised (move it forward while Pending, ADR-0061). The
 // contract is the PINNED copy of pick-face-replenishment's
 // apis/asyncapi.yaml (testdata/pick-face-replenishment.asyncapi.yaml,
 // registered in contracts/pinned.json; the pinned-contracts CI job fails
@@ -60,6 +61,7 @@ func newReplenishmentContractConsumer() (*ReplenishmentConsumer, *memory.WorkUni
 	return &ReplenishmentConsumer{
 		topic:     cloudevents.TopicPickFaceReplenishmentEvents,
 		requested: requested, cancelled: cancelled,
+		raised: usecases.NewApplyReplenishmentPriorityRaised(workUnits, pools, processed),
 		logger: slog.New(slog.DiscardHandler),
 	}, workUnits
 }
@@ -87,7 +89,7 @@ func TestPinnedAsyncAPICoversSubscriptions_PickFaceReplenishmentEvents(t *testin
 		t.Fatalf("no message list found for %s", cloudevents.TopicPickFaceReplenishmentEvents)
 	}
 	documented := doc.documentedTypes(t, cloudevents.TopicPickFaceReplenishmentEvents)
-	for _, want := range []string{cloudevents.TypeReplenishmentRequested, cloudevents.TypeReplenishmentCancelled} {
+	for _, want := range []string{cloudevents.TypeReplenishmentRequested, cloudevents.TypeReplenishmentCancelled, cloudevents.TypeReplenishmentPriorityRaised} {
 		if !documented[want] {
 			t.Errorf("pinned pick-face-replenishment spec does not document %s on %s (documented: %v)",
 				want, cloudevents.TopicPickFaceReplenishmentEvents, documented)
@@ -116,6 +118,27 @@ func TestGoldenEventsDecode_Replenishment(t *testing.T) {
 		t.Run(ex.Name, func(t *testing.T) {
 			runReplenishmentCancelledGolden(t, consumer, workUnits, ex)
 		})
+	}
+}
+
+// E2 for ReplenishmentPriorityRaised: the producer's own example raises the
+// unit its Requested example planned (ADR-0061).
+func TestGoldenEventsDecode_ReplenishmentPriorityRaised(t *testing.T) {
+	consumer, workUnits := newReplenishmentContractConsumer()
+	for _, message := range []string{"ReplenishmentRequested", "ReplenishmentPriorityRaised"} {
+		for _, ex := range pickFaceGoldenExamples(t, message) {
+			if err := consumer.handle(context.Background(), replenishmentMsg(goldenJSON(t, ex.Payload))); err != nil {
+				t.Fatalf("%s handle: %v", message, err)
+			}
+		}
+	}
+	data := pickFaceGoldenExamples(t, "ReplenishmentPriorityRaised")[0].Payload["data"].(map[string]any)
+	unit, err := workUnits.FindById(context.Background(), workunit.ReplenishmentWorkUnitId(data["request_id"].(string)))
+	if err != nil {
+		t.Fatalf("unit: %v", err)
+	}
+	if move, _ := unit.Replenishment(); move.Priority != workunit.ReplenishmentPriorityUrgent {
+		t.Errorf("priority = %s, want URGENT", move.Priority)
 	}
 }
 
@@ -163,9 +186,10 @@ func runReplenishmentCancelledGolden(t *testing.T, consumer *ReplenishmentConsum
 func TestCloudEventsEnvelopeInvariants_PickFace(t *testing.T) {
 	doc := loadPinnedAsyncAPI(t, pinnedPickFaceSpec)
 	for message, wantSchema := range map[string]string{
-		"ReplenishmentRequested": "urn:warehouse:pick-face-replenishment:events:ReplenishmentRequested:v1",
-		"ReplenishmentCancelled": "urn:warehouse:pick-face-replenishment:events:ReplenishmentCancelled:v1",
-		"ReplenishmentCompleted": "urn:warehouse:pick-face-replenishment:events:ReplenishmentCompleted:v1",
+		"ReplenishmentRequested":      "urn:warehouse:pick-face-replenishment:events:ReplenishmentRequested:v1",
+		"ReplenishmentCancelled":      "urn:warehouse:pick-face-replenishment:events:ReplenishmentCancelled:v1",
+		"ReplenishmentCompleted":      "urn:warehouse:pick-face-replenishment:events:ReplenishmentCompleted:v1",
+		"ReplenishmentPriorityRaised": "urn:warehouse:pick-face-replenishment:events:ReplenishmentPriorityRaised:v1",
 	} {
 		for _, ex := range pickFaceGoldenExamples(t, message) {
 			assertGoldenEnvelope(t, ex, "/warehouse/pick-face-replenishment", wantSchema)

@@ -183,6 +183,14 @@ func (c *Consumer) Close() error {
 	return errors.Join(errs...)
 }
 
+// groupReader is the slice of *kafkago.Reader the consume loop uses, so the
+// fetch/commit error handling can be unit-tested with a fake reader.
+type groupReader interface {
+	FetchMessage(ctx context.Context) (kafkago.Message, error)
+	CommitMessages(ctx context.Context, msgs ...kafkago.Message) error
+	Config() kafkago.ReaderConfig
+}
+
 // stream pairs one consumed topic's reader with its handler.
 type stream struct {
 	reader *kafkago.Reader
@@ -220,7 +228,7 @@ func (c *Consumer) Run(ctx context.Context) error {
 	return nil
 }
 
-func (c *Consumer) consumeLoop(ctx context.Context, reader *kafkago.Reader, handle func(context.Context, ce.Event) error) error {
+func (c *Consumer) consumeLoop(ctx context.Context, reader groupReader, handle func(context.Context, ce.Event) error) error {
 	for {
 		msg, err := reader.FetchMessage(ctx)
 		if err != nil {
@@ -260,7 +268,7 @@ func (c *Consumer) consumeLoop(ctx context.Context, reader *kafkago.Reader, hand
 // it on this partition (mirrors order-management's RepromiseConsumer
 // DLQ design, ADR-0025 there). Only a commit failure or a DLQ publish
 // failure aborts the consume loop, which is the error this returns.
-func (c *Consumer) handleMessage(ctx context.Context, reader *kafkago.Reader, msg kafkago.Message, handle func(context.Context, ce.Event) error) error {
+func (c *Consumer) handleMessage(ctx context.Context, reader groupReader, msg kafkago.Message, handle func(context.Context, ce.Event) error) error {
 	topic := reader.Config().Topic
 
 	msgCtx, span := otelkafka.StartConsumeSpan(otelkafka.Extract(ctx, &msg), topic,

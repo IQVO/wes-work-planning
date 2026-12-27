@@ -150,7 +150,9 @@ channels:
         each with its own unique `id`; and the attendance events
         `AssociateShiftStarted` and `AssociateShiftEnded`, one message each,
         keyed by the associate id (ADR 0046); and, when the sampler is on,
-        `PathHeadcountSampled`, keyed `<siteCode>/<pathId>` (ADR 0049). The remaining messages listed
+        `PathHeadcountSampled`, keyed `<siteCode>/<pathId>` (ADR 0049); and, when
+        move recommendations are on, `LabourMoveRecommended`, keyed
+        `<siteCode>/<shiftId>` (ADR 0049). The remaining messages listed
         here are published to the analytics topic only — see each message's
         description.
       tags:
@@ -161,6 +163,7 @@ channels:
           - $ref: "#/components/messages/AssociateShiftStartedIntegration"
           - $ref: "#/components/messages/AssociateShiftEndedIntegration"
           - $ref: "#/components/messages/PathHeadcountSampled"
+          - $ref: "#/components/messages/LabourMoveRecommended"
 
   warehouse.workforce.analytics:
     description: |
@@ -267,7 +270,9 @@ channels:
       `internal/adapters/inbound/kafka/labour_plan_consumer.go`), CONSUMED by
       this service, not published: `source=/warehouse/warehouse-planning`,
       key and `subject` = `site_id/shift_id/path_id`. This service acts ONLY
-      on `LabourPlanCommitted` (ADR 0043) and commits past every other type
+      on `LabourPlanCommitted` (ADR 0043) and, only when
+      `MOVE_RECOMMENDATIONS_ENABLED` is true, `PathProjectionUpdated`
+      (ADR 0049); it commits past every other type
       on the topic (CapacityPlan*, Shortage/Bottleneck,
       WorkloadForecastReceived, LabourPlanDriftDetected). The consumer runs
       in `cmd/workforce` only, on the STABLE, shared consumer group of the
@@ -297,7 +302,9 @@ channels:
         - name: warehouse-planning
           description: Consumed from the warehouse-planning bounded context.
       message:
-        $ref: "#/components/messages/LabourPlanCommitted"
+        oneOf:
+          - $ref: "#/components/messages/LabourPlanCommitted"
+          - $ref: "#/components/messages/PathProjectionUpdated"
 
   warehouse.workforce-scheduling.events:
     description: |
@@ -522,6 +529,61 @@ components:
               on_break_heads: 1
               observed_at: "2026-08-22T10:00:00Z"
               version: 42
+
+    PathProjectionUpdated:
+      name: PathProjectionUpdated
+      title: Path projection updated (consumed)
+      summary: warehouse-planning's projection of one path at one instant.
+      description: |
+        CONSUMED, not published (warehouse-planning ADR 0031); read only when
+        `MOVE_RECOMMENDATIONS_ENABLED` is true (ADR 0049). A snapshot keyed
+        `<site_id>/<path_id>`: applied only when `version` is greater than the
+        stored one. A payload missing a required member is dead-lettered.
+      contentType: application/cloudevents+json
+      tags:
+        - name: warehouse-planning
+          description: Consumed from the warehouse-planning bounded context.
+      payload:
+        $ref: "#/components/schemas/PathProjectionUpdatedEvent"
+
+    LabourMoveRecommended:
+      x-no-consumer-reason: "a supervisor reads recommendations over REST; no context consumes the event"
+      name: LabourMoveRecommended
+      title: Labour move recommended
+      summary: A number of heads is recommended to move between two process paths.
+      description: |
+        Published to `warehouse.workforce.events` (ADR 0049), dataschema
+        `urn:warehouse:workforce-management:events:LabourMoveRecommended:v1`,
+        only while `MOVE_RECOMMENDATIONS_ENABLED` is true (default `false`).
+        Key and `subject` are `<siteCode>/<shiftId>`. Heads only, no associate
+        id. Nobody has been moved.
+      contentType: application/cloudevents+json
+      tags:
+        - name: assignment
+        - name: workforce-management
+      payload:
+        $ref: "#/components/schemas/LabourMoveRecommendedEvent"
+      examples:
+        - name: twoHeadsToPack
+          summary: Two heads from PICK to PACK at WH1.
+          payload:
+            specversion: "1.0"
+            id: "7a1d9c44-2f0b-4d6a-8c3e-5b9f1e2a7d10"
+            source: "/warehouse/workforce-management"
+            type: "com.warehouse.wes.workforce-management.moverecommendation.LabourMoveRecommended"
+            subject: "WH1/shift-1"
+            time: "2026-12-26T12:00:00Z"
+            datacontenttype: "application/json"
+            dataschema: "urn:warehouse:workforce-management:events:LabourMoveRecommended:v1"
+            data:
+              recommendation_id: "9b2c"
+              site_code: "WH1"
+              shift_id: "shift-1"
+              from_path_id: "PICK"
+              to_path_id: "PACK"
+              heads: 2
+              cutoff_at: "2026-12-26T13:00:00Z"
+              expires_at: "2026-12-26T12:10:00Z"
 
     ShiftPlanCommittedAnalytics:
       name: ShiftPlanCommitted
@@ -1749,6 +1811,116 @@ components:
                   format: int64
                   minimum: 1
                   description: Grows with every sample of this (site, path).
+
+    PathProjectionUpdatedEvent:
+      title: PathProjectionUpdated CloudEvent (consumed)
+      description: The members of warehouse-planning's event this service reads.
+      allOf:
+        - $ref: "#/components/schemas/CloudEventBase"
+        - type: object
+          required:
+            - type
+            - data
+          properties:
+            type:
+              type: string
+              description: Fixed type for this event.
+              const: "com.warehouse.wes.warehouse-planning.shiftprojection.PathProjectionUpdated"
+            data:
+              type: object
+              description: One path's projection.
+              required: [site_id, path_id, state, backlog_units, evaluated_at, version]
+              properties:
+                site_id:
+                  type: string
+                  description: Site code.
+                path_id:
+                  type: string
+                  description: Canonical process-path id.
+                state:
+                  type: string
+                  description: OK, AT_RISK, UNKNOWN or STALE.
+                working_heads:
+                  type: integer
+                  description: Heads working the path.
+                required_heads:
+                  type: integer
+                  description: Heads needed to make every cutoff that is not already late.
+                backlog_units:
+                  type: integer
+                  description: Open work units.
+                earliest_at_risk_cutoff:
+                  type: string
+                  format: date-time
+                  description: Earliest cutoff projected to be missed.
+                evaluated_at:
+                  type: string
+                  format: date-time
+                  description: When the projection was computed.
+                version:
+                  type: integer
+                  format: int64
+                  description: Grows with every evaluation of the path.
+
+    LabourMoveRecommendedEvent:
+      title: LabourMoveRecommended CloudEvent
+      description: CloudEvent for one recommended move of a number of heads.
+      allOf:
+        - $ref: "#/components/schemas/CloudEventBase"
+        - type: object
+          required:
+            - type
+            - dataschema
+            - data
+          properties:
+            type:
+              type: string
+              description: Fixed type for this event.
+              const: "com.warehouse.wes.workforce-management.moverecommendation.LabourMoveRecommended"
+            dataschema:
+              type: string
+              description: Fixed dataschema for this event.
+              const: "urn:warehouse:workforce-management:events:LabourMoveRecommended:v1"
+            data:
+              type: object
+              description: One recommended move; heads only.
+              required:
+                - recommendation_id
+                - site_code
+                - shift_id
+                - from_path_id
+                - to_path_id
+                - heads
+                - cutoff_at
+                - expires_at
+              properties:
+                recommendation_id:
+                  type: string
+                  description: Id of the recommendation.
+                site_code:
+                  type: string
+                  description: Canonical Site code.
+                shift_id:
+                  type: string
+                  description: Shift of the committed plan.
+                from_path_id:
+                  type: string
+                  description: Canonical donor path id.
+                to_path_id:
+                  type: string
+                  description: Canonical receiver path id.
+                heads:
+                  type: integer
+                  minimum: 1
+                  description: Number of people to move.
+                cutoff_at:
+                  type: string
+                  format: date-time
+                  description: The receiver's earliest at-risk cutoff.
+                expires_at:
+                  type: string
+                  format: date-time
+                  description: When the recommendation expires.
 
     InitiatedBy:
       type: object

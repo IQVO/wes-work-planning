@@ -56,3 +56,25 @@ and must not invent a competing one. Quantities stay in eaches everywhere.
 - Estimates for SKUs with no active CASE level fall back to the each-based
   behaviour; nothing is rounded here (rounding to case multiples belongs to
   inter-site planning).
+
+## Amendment: a blank `looseBin` or `pickTaskId` is refused by the domain and documented
+
+`NewCaseBreak` trims every string and refuses a blank `looseBin` or `pickTaskId` with
+`400 invalid-case-break` ("loose_bin is required"), while the OpenAPI schema says only
+`minLength: 1`: a value of only white space is schema-valid and refused. The domain stays
+authoritative (a break to a blank bin, or for a blank pick task, cannot be executed).
+The descriptions of both properties and the 400 of `enqueueWorkUnit` state the rule; a
+table over every code point pins the domain; a test pins that the document carries the
+wording and no `pattern`.
+
+No request `pattern`: "not blank after trimming" is not portable between ECMA-262,
+Python `re` and Go (U+0085, U+FEFF, U+001C..U+001F), and the fleet `spec-breaking` gate
+classifies a request pattern as ERR with no per-repo waiver (see the amendment of
+[ADR 0052](./0052-release-against-automation-capacity.md), which also records the
+follow-up for warehouse-harness-template). The contract test needs no new allowance
+here: `schemathesis.toml` already allows 400 and 422 for `enqueueWorkUnit`.
+
+Not a schema defect and not changed: the cross-parameter rules between `pathId` and the
+body (a case break only on the case-break path, a pick plan only on the pick path, a
+`CASE` pick quantity as a whole number of cases). OpenAPI 3.0 cannot state them; they are
+documented on the operation.

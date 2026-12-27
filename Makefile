@@ -180,3 +180,4 @@ harness-test: ## unit-test the agent hooks (pre/post/stop)
 	python3 scripts/harness/test_contract_hooks.py
 	python3 scripts/harness/test_hook.py
 	python3 scripts/harness/test_red_issue.py
+	python3 scripts/harness/test_contract_allowance.py

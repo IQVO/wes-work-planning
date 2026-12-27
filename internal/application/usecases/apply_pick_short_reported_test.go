@@ -114,6 +114,77 @@ func TestApplyPickShortReported_EndsTheUnitShorted(t *testing.T) {
 	}
 }
 
+func TestApplyPickShortReported_ByWorkUnitId(t *testing.T) {
+	transfer := usecases.EnqueueWorkUnitRequest{WorkUnitId: "t", Reference: "tr-1", WorkKind: workunit.WorkKindTransferPick}
+	dispatch := usecases.EnqueueWorkUnitRequest{WorkUnitId: "d", Reference: "o1", LineNo: 1, WorkKind: workunit.WorkKindTransferDispatch}
+	two := []usecases.EnqueueWorkUnitRequest{line("a", "o1", 1), line("b", "o1", 1)}
+	one := []usecases.EnqueueWorkUnitRequest{line("a", "o1", 1)}
+	for _, tc := range []struct {
+		name  string
+		units []usecases.EnqueueWorkUnitRequest
+		id    string
+		ref   string
+		line  int
+		want  usecases.PickShortOutcome
+		short string
+		wip   int
+	}{
+		{"id settles an ambiguous line", two, "b", "o1", 1, usecases.PickShortApplied, "b", 1},
+		{"id without order line", one, "a", "", 0, usecases.PickShortApplied, "a", 0},
+		{"transfer pick by id", []usecases.EnqueueWorkUnitRequest{transfer}, "t", "", 0, usecases.PickShortApplied, "t", 0},
+		{"unknown id falls back to the line", one, "nope", "o1", 1, usecases.PickShortApplied, "a", 0},
+		{"unknown id and no line", one, "nope", "", 0, usecases.PickShortUnmatched, "", 1},
+		{"id of a non-pick unit does not fall back", []usecases.EnqueueWorkUnitRequest{dispatch, line("a", "o1", 1)}, "d", "o1", 1, usecases.PickShortUnmatched, "", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newShortFixture(t, tc.units...)
+			ctx := context.Background()
+			got, err := f.uc.Execute(ctx, usecases.ApplyPickShortReportedRequest{
+				EventId: "e1", WorkUnitId: tc.id, OrderRef: tc.ref, LineNo: tc.line})
+			if err != nil || got != tc.want || f.wip(t) != tc.wip {
+				t.Fatalf("Execute = %v, %v, WIP %d; want %v, WIP %d", got, err, f.wip(t), tc.want, tc.wip)
+			}
+			if tc.short == "" {
+				return
+			}
+			u, err := f.workUnits.FindById(ctx, tc.short)
+			if err != nil || u.State() != workunit.Shorted {
+				t.Fatalf("unit %v, %v", u, err)
+			}
+		})
+	}
+}
+
+// A named unit that is no longer released must not free another unit's slot.
+func TestApplyPickShortReported_NamedUnitAlreadyShortedDoesNotFallBack(t *testing.T) {
+	f := newShortFixture(t, line("a", "o1", 1), line("b", "o1", 1))
+	for i, want := range []usecases.PickShortOutcome{usecases.PickShortApplied, usecases.PickShortUnmatched} {
+		got, err := f.uc.Execute(context.Background(), usecases.ApplyPickShortReportedRequest{
+			EventId: []string{"e1", "e2"}[i], WorkUnitId: "a", OrderRef: "o1", LineNo: 1})
+		if err != nil || got != want || f.wip(t) != 1 {
+			t.Fatalf("report %d = %v, %v, WIP %d", i, got, err, f.wip(t))
+		}
+	}
+}
+
+func TestApplyPickShortReported_IdLookupErrorIsReturned(t *testing.T) {
+	boom := errors.New("boom")
+	uc := usecases.NewApplyPickShortReported(findIdErrRepo{memory.NewWorkUnitRepo(), boom}, nil, memory.NewProcessedEventRepo())
+	_, err := uc.Execute(context.Background(), usecases.ApplyPickShortReportedRequest{EventId: "e", WorkUnitId: "a"})
+	if !errors.Is(err, boom) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+type findIdErrRepo struct {
+	*memory.WorkUnitRepo
+	err error
+}
+
+func (r findIdErrRepo) FindById(context.Context, string) (*workunit.WorkUnit, error) {
+	return nil, r.err
+}
+
 // A lookup failure is returned, so the consumer retries.
 func TestApplyPickShortReported_LookupErrorIsReturned(t *testing.T) {
 	boom := errors.New("boom")

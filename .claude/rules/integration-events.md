@@ -149,8 +149,9 @@ never parsed as a legacy shape.
    `com.warehouse.wes.fulfillment-execution.task.TaskCompleted` → calls the
    existing `RecordCompletion` use case directly (closes the
    Execution → Orchestration feedback loop). The same topic's
-   `...task.PickShortReported` ends the order line's released work unit in
-   `Shorted` and frees its WIP slot (ADR-0062).
+   `...task.PickShortReported` ends the released work unit named by
+   `work_unit_id` (else the order line's) in `Shorted` and frees its WIP slot
+   (ADR-0062).
    With `COUNT_MODE=kafka` (default off) a separate consumer
    (`COUNT_CONSUMER_GROUP`) reads `warehouse.inventory.events` for
    `CountTaskRaised` / `CountTaskCompleted` (ADR-0063).

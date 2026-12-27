@@ -129,6 +129,7 @@ func (c *Consumer) handlePickShortReported(ctx context.Context, env ce.Event) er
 	}
 	outcome, err := c.applyPickShort.Execute(ctx, usecases.ApplyPickShortReportedRequest{
 		EventId:    env.ID(),
+		WorkUnitId: data.WorkUnitId,
 		OrderRef:   data.OrderRef,
 		LineNo:     data.LineNo,
 		OccurredAt: env.Time(),
@@ -138,7 +139,7 @@ func (c *Consumer) handlePickShortReported(ctx context.Context, env ce.Event) er
 	}
 	if outcome == usecases.PickShortUnmatched {
 		c.logInfo(ctx, "PickShortReported matches no single released work unit; skipping",
-			"event_id", env.ID(), "task_id", data.TaskId, "order_ref", data.OrderRef, "line_no", data.LineNo)
+			"event_id", env.ID(), "task_id", data.TaskId, "work_unit_id", data.WorkUnitId, "order_ref", data.OrderRef, "line_no", data.LineNo)
 	}
 	return nil
 }

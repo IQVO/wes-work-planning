@@ -26,10 +26,16 @@ A key the schema forbids (negative testing) is not replaced by a UUID either: th
 while Schemathesis still expects a refusal.
 """
 
+import os
+import sys
 import uuid
 
 import schemathesis
 from schemathesis.generation.modes import GenerationMode
+
+# The hooks file is loaded by path: its sibling module is found through the same directory.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import contract_allowance  # noqa: E402
 
 _POSITIVE_DESCRIPTION = "Positive test case"
 
@@ -61,4 +67,27 @@ def before_call(ctx, case, **kwargs):
         and getattr(meta.phase.data, "description", None) == _POSITIVE_DESCRIPTION
     ):
         meta.generation.mode = GenerationMode.POSITIVE
+    return None
+
+
+@schemathesis.check
+def documented_validation_refusal(ctx, response, case):
+    """Narrow the per-operation 400 allowance of schemathesis.toml to the documented refusal.
+
+    schemathesis.toml lets positive data of configurePool answer 400 (the schema cannot say
+    "not blank after trimming"); this check fails such a 400 unless it is the documented
+    problem type (scripts/contract_allowance.py). Negative cases are not judged: a 400 is
+    their expected answer.
+    """
+    meta = case.meta
+    if meta is None or not meta.generation.mode.is_positive:
+        return None
+    why = contract_allowance.undocumented_refusal(
+        case.operation.definition.raw.get("operationId"),
+        response.status_code,
+        response.headers.get("content-type", [None])[0],
+        response.content,
+    )
+    if why:
+        raise AssertionError(why)
     return None

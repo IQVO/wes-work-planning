@@ -120,6 +120,15 @@ spec:
             - name: PICK_SOURCE_MODE
               value: {{ .Values.config.pickSourceMode | quote }}
             {{- end }}
+            {{- /* ADR-0063: opt-in; off (default) starts no count consumer. */}}
+            {{- if not (hasKey $extra "COUNT_MODE") }}
+            - name: COUNT_MODE
+              value: {{ .Values.config.countMode | quote }}
+            {{- end }}
+            {{- if not (hasKey $extra "COUNT_CONSUMER_GROUP") }}
+            - name: COUNT_CONSUMER_GROUP
+              value: {{ .Values.config.countConsumerGroup | quote }}
+            {{- end }}
             {{- if .Values.otel.enabled }}
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: {{ .Values.otel.endpoint | quote }}

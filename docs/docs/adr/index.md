@@ -96,6 +96,7 @@ no scheduler).
 | [0060](./0060-publish-path-backlog-by-cutoff.md) | Publish the path backlog by cutoff: a versioned `PathBacklogObserved` snapshot per (site, path) through the outbox, off by default | Accepted |
 | [0061](./0061-replenishment-priority-raised.md) | Consume `ReplenishmentPriorityRaised`: a still-pending REPLENISH unit becomes URGENT and its CPT moves forward, never later | Accepted |
 | [0062](./0062-short-pick-frees-the-wip-slot.md) | A reported short pick ends the order line's work unit in `Shorted` and frees its WIP slot | Accepted |
+| [0063](./0063-count-work.md) | Count tasks are released as `COUNT` work (`COUNT_MODE`, off by default) | Accepted |
 
 ## The template
 

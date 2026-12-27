@@ -24,6 +24,7 @@ type Snapshot struct {
 	LineNo      int
 	Relocation  *RelocationMove
 	Replenish   *ReplenishmentMove
+	Count       *CountWork
 	Pick        *PickPlan
 	CaseBreak   *CaseBreak
 	BlockedBy   string
@@ -65,6 +66,10 @@ func Rehydrate(s Snapshot) *WorkUnit {
 	if s.Replenish != nil {
 		move := *s.Replenish
 		w.replenish = &move
+	}
+	if s.Count != nil {
+		count := *s.Count
+		w.count = &count
 	}
 	if s.Pick != nil {
 		plan := *s.Pick

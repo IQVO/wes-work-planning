@@ -756,6 +756,7 @@ func InitializeScenario(sc *godog.ScenarioContext) {
 	registerSlotPlanSteps(sc, w)
 	registerRulesSteps(sc, w, wave2Steps)
 	registerPathBacklogSteps(sc, w)
+	registerCountSteps(sc, w)
 }
 
 // TestFeatures runs the Gherkin acceptance suite under features/.

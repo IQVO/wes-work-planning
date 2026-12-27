@@ -51,3 +51,4 @@ Read the relevant ADR before reversing a documented decision.
 - 0061 consume `ReplenishmentPriorityRaised`: a still-Pending REPLENISH unit becomes URGENT, CPT = min(current, event time + urgent horizon)
 - 0060 `PathBacklogObserved`: versioned backlog snapshot per (site, path) by CPT cutoff; `PATH_BACKLOG_INTERVAL` default 0 (off) (migration 0021)
 - 0062 consume `PickShortReported`: the released pick unit of `order_ref`/`line_no` ends `Shorted`, WIP slot freed, no `WorkUnitCompleted` (migration 0022)
+- 0063 count work: `COUNT_MODE=kafka` (default off) plans `count-<task_id>` on `COUNT` from inventory-storage `CountTaskRaised`; `CountTaskCompleted` withdraws a Pending one (migration 0023)

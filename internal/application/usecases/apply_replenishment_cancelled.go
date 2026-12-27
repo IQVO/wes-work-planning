@@ -88,17 +88,17 @@ func (uc *ApplyReplenishmentCancelled) cancelOnce(ctx context.Context, unitId st
 		return ReplenishmentPlanned, err
 	}
 	return ReplenishmentPlanned, atomically(ctx, uc.uow, func(ctx context.Context) error {
-		if err := uc.withdraw(ctx, unit); err != nil {
+		if err := withdrawFromPool(ctx, uc.pools, unit); err != nil {
 			return err
 		}
 		return uc.workUnits.Save(ctx, unit)
 	})
 }
 
-// withdraw removes the unit's pool entry. A path with no pool, or a pool
-// that never held the unit, is not an error.
-func (uc *ApplyReplenishmentCancelled) withdraw(ctx context.Context, unit *workunit.WorkUnit) error {
-	pool, err := uc.pools.FindByPathId(ctx, unit.PathId())
+// withdrawFromPool removes the unit's pool entry. A path with no pool, or a
+// pool that never held the unit, is not an error.
+func withdrawFromPool(ctx context.Context, pools ports.WorkPoolRepo, unit *workunit.WorkUnit) error {
+	pool, err := pools.FindByPathId(ctx, unit.PathId())
 	if errors.Is(err, ports.ErrNotFound) {
 		return nil
 	}
@@ -111,5 +111,5 @@ func (uc *ApplyReplenishmentCancelled) withdraw(ctx context.Context, unit *worku
 		}
 		return err
 	}
-	return uc.pools.Save(ctx, pool)
+	return pools.Save(ctx, pool)
 }

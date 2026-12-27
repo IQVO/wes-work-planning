@@ -189,6 +189,14 @@ back. Projected into `UsableInventoryObserved`, keyed by **SKU**, read at
 Keyed by SKU and not by path deliberately: Inventory reservations are
 SKU-scoped, and a SKU-to-path mapping does not exist in the domain.
 
+### `warehouse.inventory.events` — `com.warehouse.wms.inventory-storage.count.CountTaskRaised`, `...CountTaskCompleted` (opt-in, ADR-0063)
+
+Only with `COUNT_MODE=kafka` (default `off`), under `COUNT_CONSUMER_GROUP`.
+A raised task plans `count-<count_task_id>` on path `COUNT` with CPT `due_at`;
+its `WorkReleased` carries `count {count_task_id, bin, sku?, reason}`. A
+completion cancels the unit while it is still Pending. Poison goes to
+`warehouse.inventory.events.dlq`. See [ADR-0063](../adr/0063-count-work.md).
+
 ### `warehouse.fulfillment.events` — `com.warehouse.wes.fulfillment-execution.task.TaskCompleted`
 
 ```json

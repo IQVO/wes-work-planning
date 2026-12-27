@@ -151,6 +151,9 @@ never parsed as a legacy shape.
    Execution → Orchestration feedback loop). The same topic's
    `...task.PickShortReported` ends the order line's released work unit in
    `Shorted` and frees its WIP slot (ADR-0062).
+   With `COUNT_MODE=kafka` (default off) a separate consumer
+   (`COUNT_CONSUMER_GROUP`) reads `warehouse.inventory.events` for
+   `CountTaskRaised` / `CountTaskCompleted` (ADR-0063).
 4. `warehouse.order-management.events`,
    `com.warehouse.wes.order-management.order.OrderAllocated` /
    `com.warehouse.wes.order-management.order.OrderPartiallyAllocated`

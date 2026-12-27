@@ -214,6 +214,15 @@ consumer treats that as a deliberate skip: an INFO log with `event_id`,
 logging only), marked processed, and neither retried nor dead-lettered. Any
 other error is retried and then dead-lettered.
 
+### `warehouse.fulfillment.events` — `com.warehouse.wes.fulfillment-execution.task.PickShortReported`
+
+A pick the floor could not execute in full (ADR 0062). The event names no work
+unit, so `ApplyPickShortReported` takes the single `Released` pick unit with
+reference `data.order_ref` and line `data.line_no`, ends it `Shorted` and frees
+its WIP slot. No `WorkUnitCompleted` is published. Without `order_ref` or
+`line_no`, with no match or with more than one, the event is an INFO-logged,
+processed skip.
+
 ### `warehouse.order-management.events` — `com.warehouse.wes.order-management.order.OrderAllocated`, `...OrderPartiallyAllocated`
 
 ```json

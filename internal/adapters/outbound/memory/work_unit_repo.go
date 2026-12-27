@@ -177,6 +177,7 @@ func snapshotOf(u *workunit.WorkUnit) workunit.Snapshot {
 		ReleasedAt:  u.ReleasedAt(),
 		CompletedAt: u.CompletedAt(),
 		CancelledAt: u.CancelledAt(),
+		ShortedAt:   u.ShortedAt(),
 	}
 	if m, ok := u.Relocation(); ok {
 		s.Relocation = &m

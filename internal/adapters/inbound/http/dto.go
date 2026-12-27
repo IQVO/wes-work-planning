@@ -94,6 +94,8 @@ type workUnitResponseDTO struct {
 	// CancelledAt is set only on a Cancelled unit (ADR-0040: a superseded
 	// slot plan's move that was never released).
 	CancelledAt *time.Time `json:"cancelledAt,omitempty"`
+	// ShortedAt is set only on a Shorted unit (ADR-0062).
+	ShortedAt *time.Time `json:"shortedAt,omitempty"`
 	// Relocation is the slot-plan move of a RELOCATE unit (ADR-0040),
 	// omitted on every other unit.
 	Relocation *relocationDTO `json:"relocation,omitempty"`

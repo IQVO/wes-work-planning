@@ -3,13 +3,19 @@
 // complete twice.
 package workunit
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 var (
 	ErrAlreadyReleased  = errors.New("work unit is already released")
 	ErrNotReleased      = errors.New("work unit must be released before it can complete")
 	ErrAlreadyCompleted = errors.New("work unit is already completed")
 	ErrUnknownState     = errors.New("unknown work unit state")
+	// ErrShorted marks a transition on a Shorted unit (ADR-0062). It wraps
+	// ErrAlreadyCompleted: the unit is finished, and callers treat it so.
+	ErrShorted = fmt.Errorf("work unit was shorted: %w", ErrAlreadyCompleted)
 	// ErrMissingTransitionTime marks a persisted Released/Completed work
 	// unit whose released_at/completed_at is NULL: the stored row
 	// contradicts its own state and cannot be rehydrated.

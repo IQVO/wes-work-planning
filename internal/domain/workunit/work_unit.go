@@ -77,6 +77,7 @@ type WorkUnit struct {
 	lineNo      int
 	relocation  *RelocationMove
 	replenish   *ReplenishmentMove
+	count       *CountWork
 	pick        *PickPlan
 	caseBreak   *CaseBreak
 	blockedBy   string

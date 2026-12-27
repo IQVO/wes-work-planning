@@ -38,6 +38,9 @@ var (
 	// characters), no SKU or bin, equal bins, or a quantity below 1
 	// (ADR-0042).
 	ErrInvalidReplenishmentMove = errors.New("invalid replenishment move")
+	// ErrInvalidCountWork marks a count task that is incomplete: no task id
+	// (or one longer than 200 characters), no bin or no reason (ADR-0063).
+	ErrInvalidCountWork = errors.New("invalid count work")
 	// ErrCancelled marks a transition attempted on a Cancelled work unit:
 	// Cancelled is terminal (ADR-0040).
 	ErrCancelled = errors.New("work unit is cancelled")

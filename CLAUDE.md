@@ -80,7 +80,7 @@ structured content mode. Hard fleet rule, not a preference:
 - Every run needs the process-path catalogue (ADR-0012): the default
   `PATH_CATALOGUE_SOURCE=file` refuses to start without `PATH_CATALOGUE_FILE`.
 - GitFlow: `develop` is the default working branch, `main` is release-only.
-- Read the relevant ADR before reversing a documented decision (32 ADRs, index
+- Read the relevant ADR before reversing a documented decision (index
   in `.claude/rules/adrs-and-decisions.md`; ADR-0027 supersedes 0021 and the
   envelope parts of 0004).
 - Run instructions, code standards, full testing detail:
